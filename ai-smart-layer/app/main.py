@@ -14,6 +14,37 @@ async def health():
     return {"service": "ai-smart-layer", "status": "UP", "ai_provider": settings.ai_provider}
 
 
+@app.post("/v1/rag/index")
+async def rag_index(payload: dict):
+    """灌库:docs=[{docId,category,content,source}] → embed → upsert Milvus。"""
+    from app.rag.embedder import get_embedder
+    from app.rag.retriever import get_retriever, MilvusRetriever
+    docs = payload.get("docs") or []
+    retr = get_retriever()
+    if not isinstance(retr, MilvusRetriever):
+        return {"indexed": 0, "milvus": False}   # 无 Milvus,跳过
+    emb = get_embedder()
+    vectors = [emb.embed(d.get("content", "")) for d in docs]
+    n = retr.index(docs, vectors)
+    return {"indexed": n, "milvus": True}
+
+
+@app.post("/v1/rag/retrieve")
+async def rag_retrieve(payload: dict):
+    """向量检索:{query, category?, topK} → embed → Milvus search → {docs:[...]}。"""
+    from app.rag.embedder import get_embedder
+    from app.rag.retriever import get_retriever
+    query = payload.get("query", "")
+    category = payload.get("category") or None
+    top_k = int(payload.get("topK", 3))
+    try:
+        vec = get_embedder().embed(query)
+        docs = get_retriever().retrieve(vec, category=category, top_k=top_k)
+        return {"docs": docs}
+    except Exception:
+        return {"docs": []}   # 失败返空,Java 侧据空降级关键词
+
+
 @app.post("/v1/agents/qa/invoke")
 async def qa_invoke(payload: dict):
     """通用问答 Agent RAG 问答(接收脱敏后问题)。"""

@@ -1,12 +1,11 @@
 package com.sellm.rag;
 
-import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-@Primary
+/** 关键词检索(默认/降级实现)。是否作为主 RagRetriever 由 RagConfig 按 sellm.rag.provider 决定。 */
 @Component
 public class DbRagRetriever implements RagRetriever {
 
