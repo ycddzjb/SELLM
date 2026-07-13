@@ -38,15 +38,29 @@ CREATE TABLE IF NOT EXISTS family_iep (
     child_id          BIGINT NOT NULL,
     parent_user_id    BIGINT NOT NULL,
     parent_goal       VARCHAR(1024),
-    draft             VARCHAR(8192),
-    finalized_content VARCHAR(8192),
+    draft             TEXT,
+    finalized_content TEXT,
     status            VARCHAR(16) NOT NULL,
     created_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- (阶段 F:评估媒体,多模态素材上传记录;对象本体存对象存储,库里只存 object_key)
+CREATE TABLE IF NOT EXISTS evaluation_media (
+    id               BIGINT PRIMARY KEY AUTO_INCREMENT,
+    child_id         BIGINT NOT NULL,
+    scale_id         VARCHAR(64),
+    media_type       VARCHAR(16) NOT NULL,   -- IMAGE / VIDEO / NOTE
+    object_key       VARCHAR(256),           -- 对象存储 key;NOTE 类型可空
+    note_text        VARCHAR(2048),
+    uploader_user_id BIGINT,
+    status           VARCHAR(16) NOT NULL,   -- UPLOADED / ANALYZED
+    created_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 -- (Task 6 追加 knowledge_doc 表)
 CREATE TABLE IF NOT EXISTS knowledge_doc (
     id        BIGINT PRIMARY KEY AUTO_INCREMENT,
     doc_id    VARCHAR(64)  NOT NULL,
+    category  VARCHAR(32),            -- SCALE_SYSTEM / IEP_CASE / POLICY_ETHICS;空兼容旧数据
     content   VARCHAR(4000) NOT NULL,
     source    VARCHAR(256),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -91,6 +105,8 @@ CREATE TABLE IF NOT EXISTS organization (
 ALTER TABLE organization ADD COLUMN IF NOT EXISTS disorder_types VARCHAR(256);
 ALTER TABLE organization ADD COLUMN IF NOT EXISTS province VARCHAR(64);
 ALTER TABLE organization ADD COLUMN IF NOT EXISTS city VARCHAR(64);
+-- 机构软删(置 1 即停用,列表默认过滤)
+ALTER TABLE organization ADD COLUMN IF NOT EXISTS deleted TINYINT DEFAULT 0;
 
 -- (Task 3 追加 app_user 表,表名 app_user 避开 SQL 保留字 user)
 CREATE TABLE IF NOT EXISTS app_user (
@@ -103,6 +119,10 @@ CREATE TABLE IF NOT EXISTS app_user (
 );
 -- (计划五 Task 1 追加 app_user.status 列:账号状态 ACTIVE/PENDING/REJECTED,登录校验用)
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE';
+
+-- (P9 微信登录:绑定微信 openid,家长端 code2session 静默登录用;唯一,可空)
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS wx_openid VARCHAR(64);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_app_user_wx_openid ON app_user (wx_openid);
 
 -- (计划六 Task 4 追加 class_room 表:班级,表名用 class_room 避开 SQL 保留字 class)
 CREATE TABLE IF NOT EXISTS class_room (
@@ -149,19 +169,88 @@ CREATE TABLE IF NOT EXISTS report (
     id            BIGINT PRIMARY KEY AUTO_INCREMENT,
     assessment_id BIGINT NOT NULL,
     child_id      BIGINT NOT NULL,
-    draft         VARCHAR(8000) NOT NULL,
-    finalized_content VARCHAR(8000),
+    draft         TEXT NOT NULL,
+    finalized_content TEXT,
     status        VARCHAR(16) NOT NULL,
     created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
 -- (Task 10 追加 iep 表:IEP 记录落库)
+-- 阶段(诊断+IEP)变更:report_id 改可空(新链路基于诊断),加 diagnosis_id;二者至少一个非空。
+-- 二期(训练对比评估):加 cycle_id 记录来源训练周期(据阶段评估优化生成的新版 IEP)。
 CREATE TABLE IF NOT EXISTS iep (
     id            BIGINT PRIMARY KEY AUTO_INCREMENT,
-    report_id     BIGINT NOT NULL,
+    report_id     BIGINT,
+    diagnosis_id  BIGINT,
+    cycle_id      BIGINT,
     child_id      BIGINT NOT NULL,
-    draft         VARCHAR(8000) NOT NULL,
-    finalized_content VARCHAR(8000),
+    draft         TEXT NOT NULL,
+    finalized_content TEXT,
     status        VARCHAR(16) NOT NULL,
     created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 诊断记录(多模态诊断):聚合多模态识别 + 结构化训练表现 + 量表知识库 → 结构化维度 + 报告草案。
+-- AI 只产 DRAFT,人工定稿 FINALIZED。dimensions 存 JSON(各维度能力等级/现存障碍/能力缺陷)。
+CREATE TABLE IF NOT EXISTS diagnosis (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    child_id        BIGINT NOT NULL,
+    owner_id        BIGINT NOT NULL,
+    scale_id        VARCHAR(64),            -- 关联量表(维度分析锚点,可空)
+    input_summary   TEXT,                   -- 结构化训练表现输入(JSON:剥珠正确率/眼神互动等)
+    dimensions      TEXT,                   -- AI 产结构化维度(JSON:能力等级/现存障碍/能力缺陷)
+    draft           TEXT,                   -- 诊断报告草案(叙述)
+    finalized_content TEXT,
+    status          VARCHAR(16) NOT NULL,   -- DRAFT / FINALIZED
+    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 诊断关联的多模态素材:按 media_type 分流识别,transcript 存 ASR/视频识别结果文本。
+CREATE TABLE IF NOT EXISTS diagnosis_media (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    diagnosis_id    BIGINT NOT NULL,
+    media_type      VARCHAR(16) NOT NULL,   -- TEXT / IMAGE / VIDEO / AUDIO
+    object_key      VARCHAR(256),           -- 对象存储 key;纯文本可空
+    transcript      TEXT,                   -- 识别结果(ASR 转写/视频理解/图片描述)
+    note_text       VARCHAR(2048),
+    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ── 二期:训练对比评估 ──
+-- 训练周期/阶段:串起「诊断→IEP→训练数据→阶段评估」;一个 child 多个周期,seq 递增。
+CREATE TABLE IF NOT EXISTS training_cycle (
+    id           BIGINT PRIMARY KEY AUTO_INCREMENT,
+    child_id     BIGINT NOT NULL,
+    owner_id     BIGINT NOT NULL,
+    diagnosis_id BIGINT,
+    iep_id       BIGINT,
+    seq          INT NOT NULL,            -- 第几阶段(从1递增)
+    title        VARCHAR(255),
+    status       VARCHAR(16) NOT NULL,    -- ACTIVE / CLOSED
+    created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 训练数据:多模态训练记录 + 教师录入/采纳的指标得分。
+CREATE TABLE IF NOT EXISTS training_record (
+    id          BIGINT PRIMARY KEY AUTO_INCREMENT,
+    cycle_id    BIGINT NOT NULL,
+    media_type  VARCHAR(16) NOT NULL,     -- TEXT / IMAGE / VIDEO / AUDIO
+    object_key  VARCHAR(256),
+    transcript  TEXT,                     -- 多模态识别结果
+    note_text   VARCHAR(2048),
+    scores      TEXT,                     -- JSON:[{item,score,maxScore}] 指标得分
+    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- 阶段评估报告:量化 delta(本周期 vs 上一周期)+ AI 叙述(提升/未达标/适配性建议)。
+CREATE TABLE IF NOT EXISTS stage_eval (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    cycle_id        BIGINT NOT NULL,
+    child_id        BIGINT NOT NULL,
+    scores_summary  TEXT,                 -- JSON:本期各指标得分汇总
+    delta_summary   TEXT,                 -- JSON:对比上一周期 delta/达标判定
+    draft           TEXT,                 -- AI 叙述草案
+    finalized_content TEXT,
+    status          VARCHAR(16) NOT NULL, -- DRAFT / FINALIZED
+    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
