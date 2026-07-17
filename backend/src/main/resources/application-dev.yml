@@ -38,12 +38,29 @@ sellm:
   jwt:
     secret: "dev-jwt-secret-key-at-least-32-bytes-long-0123456789"
     expiration-minutes: 240
+  security:
+    # dev 默认自验 JWT(直跑 localhost:8080 不经网关);
+    # 经网关联调时设 SELLM_AUTH_SOURCE=gateway 切信任 header 模式(见 application.yml)。
+    auth-source: ${SELLM_AUTH_SOURCE:jwt}
   ai:
-    provider: mock   # dev 默认 Mock,不外联
+    # dev 默认 Mock inproc(不外联);可被环境变量覆盖以接真模型:
+    #  - 走内置模型管理(Python 智能层路由):SELLM_AI_GATEWAY_MODE=smartlayer (+ SELLM_SMARTLAYER_URL)
+    #  - 进程内直连 OpenAI 兼容接口:SELLM_AI_PROVIDER=openai + SELLM_AI_BASE_URL/API_KEY/MODEL
+    provider: ${SELLM_AI_PROVIDER:mock}
+    gateway-mode: ${SELLM_AI_GATEWAY_MODE:inproc}
+    base-url: ${SELLM_AI_BASE_URL:}
+    api-key: ${SELLM_AI_API_KEY:}
+    model: ${SELLM_AI_MODEL:gpt-4o-mini}
+    timeout-seconds: ${SELLM_AI_TIMEOUT:60}
+    smart-layer-base-url: ${SELLM_SMARTLAYER_URL:http://localhost:8090}
   pdf:
     font-path: ${SELLM_PDF_FONT_PATH:C:/Windows/Fonts/simhei.ttf}   # dev 默认黑体;环境变量可覆盖
   minio:
     provider: noop   # dev 默认本地落盘,不连 MinIO
     local-dir: data/media
   multimodal:
-    provider: mock   # dev 默认 Mock,不外联(图像 PII 红线)
+    # dev 默认 Mock(不外联,图像 PII 红线);SELLM_MULTIMODAL_PROVIDER=openai + base-url/api-key/model 接真 vision
+    provider: ${SELLM_MULTIMODAL_PROVIDER:mock}
+    base-url: ${SELLM_MULTIMODAL_BASE_URL:}
+    api-key: ${SELLM_MULTIMODAL_API_KEY:}
+    model: ${SELLM_MULTIMODAL_MODEL:qwen-vl-plus}
