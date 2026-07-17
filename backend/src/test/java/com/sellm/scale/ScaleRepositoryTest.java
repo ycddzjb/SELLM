@@ -112,4 +112,54 @@ class ScaleRepositoryTest {
         assertThatThrownBy(() -> repository.save(bad))
             .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void 读回选表方法学字段() {
+        Scale cars = repository.findById("cars");
+        assertThat(cars.getPurpose()).isEqualTo("SCREENING,EFFICACY");
+        assertThat(cars.getAgeMinMonths()).isEqualTo(24);
+        assertThat(cars.getAgeMaxMonths()).isEqualTo(144);
+        assertThat(cars.getAdminCost()).isEqualTo("MEDIUM");
+        assertThat(cars.getHasLocalNorm()).isTrue();
+        assertThat(cars.getPsychometricNotes()).isEqualTo("国内有修订常模");
+    }
+
+    @Test
+    void save后可读回选表方法学字段() {
+        Scale s = new Scale("meta_test", "元数据量表", "v1", "ADAPTIVE_BEHAVIOR", "跨障碍功能评估",
+            "FUNCTIONAL,EFFICACY", 0, 72, "HIGH", Boolean.FALSE, "需专业培训",
+            List.of(new ScaleItem("i1", "题", null, 1, 4)), null);
+        repository.save(s);
+
+        Scale got = repository.findById("meta_test");
+        assertThat(got.getDisorderType()).isEqualTo("ADAPTIVE_BEHAVIOR");
+        assertThat(got.getPurpose()).isEqualTo("FUNCTIONAL,EFFICACY");
+        assertThat(got.getAgeMinMonths()).isEqualTo(0);
+        assertThat(got.getAgeMaxMonths()).isEqualTo(72);
+        assertThat(got.getAdminCost()).isEqualTo("HIGH");
+        assertThat(got.getHasLocalNorm()).isFalse();
+        assertThat(got.getPsychometricNotes()).isEqualTo("需专业培训");
+    }
+
+    @Test
+    void save非法评估目的码抛异常() {
+        Scale bad = new Scale("bad_purpose", "坏目的", "v1", "ASD", null,
+            "NOPE", null, null, null, null, null, List.of(), null);
+        assertThatThrownBy(() -> repository.save(bad))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void 空月龄可空字段读回为null() {
+        Scale s = new Scale("null_test", "空字段量表", "v1", "ASD", null,
+            null, null, null, null, null, null, List.of(), null);
+        repository.save(s);
+
+        Scale got = repository.findById("null_test");
+        assertThat(got.getPurpose()).isNull();
+        assertThat(got.getAgeMinMonths()).isNull();
+        assertThat(got.getAgeMaxMonths()).isNull();
+        assertThat(got.getAdminCost()).isNull();
+        assertThat(got.getHasLocalNorm()).isNull();
+    }
 }

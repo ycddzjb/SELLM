@@ -7,6 +7,7 @@ public class ScaleItemDto {
     private String dimension;
     private int sortOrder;
     private double maxScore = 4;
+    private int batch = 1;
 
     public ScaleItemDto() {}
 
@@ -28,4 +29,6 @@ public class ScaleItemDto {
     public void setSortOrder(int sortOrder) { this.sortOrder = sortOrder; }
     public double getMaxScore() { return maxScore; }
     public void setMaxScore(double maxScore) { this.maxScore = maxScore; }
+    public int getBatch() { return batch; }
+    public void setBatch(int batch) { this.batch = batch; }
 }

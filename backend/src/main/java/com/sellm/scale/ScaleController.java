@@ -3,6 +3,8 @@ package com.sellm.scale;
 import com.sellm.common.BusinessException;
 import com.sellm.common.ErrorCode;
 import com.sellm.common.Result;
+import com.sellm.scale.dto.GenerateItemsRequest;
+import com.sellm.scale.dto.GeneratedItemsResult;
 import com.sellm.scale.dto.ScaleItemDto;
 import com.sellm.scale.dto.ScaleRequest;
 import com.sellm.scale.dto.ScaleResponse;
@@ -21,9 +23,11 @@ import java.util.List;
 public class ScaleController {
 
     private final ScaleRepository repository;
+    private final ScaleItemGenService itemGenService;
 
-    public ScaleController(ScaleRepository repository) {
+    public ScaleController(ScaleRepository repository, ScaleItemGenService itemGenService) {
         this.repository = repository;
+        this.itemGenService = itemGenService;
     }
 
     /** 列表(可选 ?disorderType= 过滤),仅头信息。 */
@@ -47,6 +51,58 @@ public class ScaleController {
             throw new BusinessException(ErrorCode.INVALID_INPUT, "量表不存在");
         }
         return Result.ok(ScaleResponse.of(scale, true));
+    }
+
+    /**
+     * AI 生成可打分题目草案 + 默认分段(超管)。据量表元数据生成 count 道题目,**不落库**,
+     * 返回题目+分段草案供前端预览/编辑后走 PUT /api/scales/{scaleId} 保存(题目+分段一起落库,即可现场答题计分)。
+     * AI 只产草案,人工定稿。
+     */
+    @PostMapping("/{scaleId}/generate-items")
+    public Result<GeneratedItemsResult> generateItems(@PathVariable String scaleId,
+                                                       @RequestBody GenerateItemsRequest req) {
+        Scale scale = repository.findById(scaleId);
+        if (scale == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "量表不存在");
+        }
+        return Result.ok(itemGenService.generateItemsWithBands(scale, req.getCount(), req.getDimensions()));
+    }
+
+    /**
+     * 追加一个新批次题目(超管定稿落库):把编辑好的题目+分段作为新批次追加,不删旧批。
+     * 返回新批次号。itemId/batch 由后端统一分配(b{batch}_qN)。
+     */
+    @PostMapping("/{scaleId}/batches")
+    public Result<Integer> appendBatch(@PathVariable String scaleId, @RequestBody ScaleRequest req) {
+        if (repository.findById(scaleId) == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "量表不存在");
+        }
+        List<ScaleItem> items = new ArrayList<>();
+        if (req.getItems() != null) {
+            for (ScaleItemDto d : req.getItems()) {
+                items.add(new ScaleItem(d.getItemId(), d.getStem(), d.getDimension(), d.getSortOrder(), d.getMaxScore()));
+            }
+        }
+        if (items.isEmpty()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "批次题目不能为空");
+        }
+        List<ScoreBand> bands = new ArrayList<>();
+        if (req.getBands() != null) {
+            for (ScoreBandDto d : req.getBands()) {
+                bands.add(new ScoreBand(d.getLowerBound(), d.getUpperBound(), d.getLabel(), d.getInterpretation()));
+            }
+        }
+        int batch = repository.appendBatch(scaleId, items, bands);
+        return Result.ok(batch);
+    }
+
+    /** 列出该量表已有的批次号(升序)。 */
+    @GetMapping("/{scaleId}/batches")
+    public Result<List<Integer>> listBatches(@PathVariable String scaleId) {
+        if (repository.findById(scaleId) == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "量表不存在");
+        }
+        return Result.ok(repository.listBatches(scaleId));
     }
 
     /** 创建(超管)。 */
@@ -100,6 +156,9 @@ public class ScaleController {
             rule = new ScoringRule(bands);
         }
         return new Scale(scaleId, req.getName(), req.getVersion(),
-            req.getDisorderType(), req.getDescription(), items, rule);
+            req.getDisorderType(), req.getDescription(),
+            req.getPurpose(), req.getAgeMinMonths(), req.getAgeMaxMonths(),
+            req.getAdminCost(), req.getHasLocalNorm(), req.getPsychometricNotes(),
+            items, rule);
     }
 }

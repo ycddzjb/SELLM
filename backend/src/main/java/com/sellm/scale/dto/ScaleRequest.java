@@ -9,6 +9,12 @@ public class ScaleRequest {
     private String version;
     private String disorderType;
     private String description;
+    private String purpose;            // AssessmentPurpose CSV(可多值)
+    private Integer ageMinMonths;
+    private Integer ageMaxMonths;
+    private String adminCost;          // LOW/MEDIUM/HIGH
+    private Boolean hasLocalNorm;
+    private String psychometricNotes;
     private List<ScaleItemDto> items;
     private List<ScoreBandDto> bands;
 
@@ -22,6 +28,18 @@ public class ScaleRequest {
     public void setDisorderType(String disorderType) { this.disorderType = disorderType; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
+    public String getPurpose() { return purpose; }
+    public void setPurpose(String purpose) { this.purpose = purpose; }
+    public Integer getAgeMinMonths() { return ageMinMonths; }
+    public void setAgeMinMonths(Integer ageMinMonths) { this.ageMinMonths = ageMinMonths; }
+    public Integer getAgeMaxMonths() { return ageMaxMonths; }
+    public void setAgeMaxMonths(Integer ageMaxMonths) { this.ageMaxMonths = ageMaxMonths; }
+    public String getAdminCost() { return adminCost; }
+    public void setAdminCost(String adminCost) { this.adminCost = adminCost; }
+    public Boolean getHasLocalNorm() { return hasLocalNorm; }
+    public void setHasLocalNorm(Boolean hasLocalNorm) { this.hasLocalNorm = hasLocalNorm; }
+    public String getPsychometricNotes() { return psychometricNotes; }
+    public void setPsychometricNotes(String psychometricNotes) { this.psychometricNotes = psychometricNotes; }
     public List<ScaleItemDto> getItems() { return items; }
     public void setItems(List<ScaleItemDto> items) { this.items = items; }
     public List<ScoreBandDto> getBands() { return bands; }

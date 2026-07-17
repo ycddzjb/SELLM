@@ -6,6 +6,7 @@ public class ScoreBandDto {
     private double upperBound;
     private String label;
     private String interpretation;
+    private int batch = 1;
 
     public ScoreBandDto() {}
 
@@ -24,4 +25,6 @@ public class ScoreBandDto {
     public void setLabel(String label) { this.label = label; }
     public String getInterpretation() { return interpretation; }
     public void setInterpretation(String interpretation) { this.interpretation = interpretation; }
+    public int getBatch() { return batch; }
+    public void setBatch(int batch) { this.batch = batch; }
 }
