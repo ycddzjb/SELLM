@@ -11,10 +11,29 @@ import struct
 
 from app.config import settings
 
-# 1x1 透明 PNG(最小合法图像,确定性占位,零外联)
-_PLACEHOLDER_PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
-)
+# 占位图:生成一张肉眼可见的 256x256 PNG(带说明文字),而非 1x1 透明图,
+# 便于 mock 模式下前端预览「看得到」。PIL 不可用时退化为不透明纯色方块(仍可见)。
+def _placeholder_png() -> bytes:
+    import io
+    try:
+        from PIL import Image, ImageDraw
+        img = Image.new("RGB", (256, 256), (232, 240, 254))
+        d = ImageDraw.Draw(img)
+        d.rectangle([4, 4, 251, 251], outline=(120, 150, 200), width=2)
+        d.text((40, 110), "MOCK 占位素材", fill=(80, 100, 150))
+        d.text((28, 132), "接真模型后为真实图", fill=(120, 140, 170))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception:
+        # 退化:16x16 不透明浅蓝纯色 PNG(可见方块),避免 1x1 透明看不到
+        return base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAI0lEQVR4nGP8z8"
+            "DwnwEPYMKvfVTDqIZRDaMaRjWMagAAVYsD/Xp7Xz8AAAAASUVORK5CYII="
+        )
+
+
+_PLACEHOLDER_PNG = _placeholder_png()
 
 
 def _placeholder_wav() -> bytes:
@@ -78,14 +97,24 @@ class OpenAiImageGenerator(MediaGenerator):
 
     ⚠️ 出网会把(已脱敏的)prompt 发往第三方 —— 合规风险由配置方承担。
     发请求抽为 _send() 便于测试子类化注入假响应,不真连网。
+    base_url/model/api_key 可由注册表条目覆盖(get_media_generator_for),否则取全局 settings。
     """
+
+    def __init__(self, base_url=None, model_id=None, api_key=None):
+        self._ov_base = base_url
+        self._ov_model = model_id
+        self._ov_key = api_key
+
+    def _base(self): return self._ov_base or settings.media_base_url
+    def _model(self): return self._ov_model or settings.media_model
+    def _key(self): return self._ov_key or settings.media_api_key
 
     async def generate(self, asset_type: str, prompt: str) -> dict | None:
         t = (asset_type or "").upper()
         if t not in ("IMAGE", "PICTUREBOOK"):
             return None  # 非图像类暂不真实生成,上层存文本/mock
         resp = await self._send({
-            "model": settings.media_model,
+            "model": self._model(),
             "prompt": prompt,
             "n": 1,
             "size": "512x512",
@@ -103,10 +132,10 @@ class OpenAiImageGenerator(MediaGenerator):
         """
         import httpx
 
-        url = settings.media_base_url.rstrip("/") + "/v1/images/generations"
+        url = self._base().rstrip("/") + "/v1/images/generations"
         headers = {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {settings.media_api_key}",
+            "Authorization": f"Bearer {self._key()}",
         }
         async with httpx.AsyncClient(http1=True, http2=False,
                                      timeout=settings.media_timeout) as client:
@@ -126,6 +155,15 @@ class WanxImageGenerator(MediaGenerator):
 
     SUBMIT_PATH = "/api/v1/services/aigc/text2image/image-synthesis"
     TASK_PATH = "/api/v1/tasks/"
+
+    def __init__(self, base_url=None, model_id=None, api_key=None):
+        self._ov_base = base_url
+        self._ov_model = model_id
+        self._ov_key = api_key
+
+    def _base(self): return self._ov_base or settings.media_base_url
+    def _model(self): return self._ov_model or settings.media_model
+    def _key(self): return self._ov_key or settings.media_api_key
 
     async def generate(self, asset_type: str, prompt: str) -> dict | None:
         if (asset_type or "").upper() not in ("IMAGE", "PICTUREBOOK"):
@@ -156,14 +194,14 @@ class WanxImageGenerator(MediaGenerator):
         """提交异步文生图任务,返回 task_id。"""
         import httpx
 
-        url = settings.media_base_url.rstrip("/") + self.SUBMIT_PATH
+        url = self._base().rstrip("/") + self.SUBMIT_PATH
         headers = {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {settings.media_api_key}",
+            "Authorization": f"Bearer {self._key()}",
             "X-DashScope-Async": "enable",
         }
         payload = {
-            "model": settings.media_model,
+            "model": self._model(),
             "input": {"prompt": prompt},
             "parameters": {"size": settings.media_size, "n": 1},
         }
@@ -178,8 +216,8 @@ class WanxImageGenerator(MediaGenerator):
         """查询任务状态(返回完整 DashScope 响应体)。"""
         import httpx
 
-        url = settings.media_base_url.rstrip("/") + self.TASK_PATH + task_id
-        headers = {"Authorization": f"Bearer {settings.media_api_key}"}
+        url = self._base().rstrip("/") + self.TASK_PATH + task_id
+        headers = {"Authorization": f"Bearer {self._key()}"}
         async with httpx.AsyncClient(http1=True, http2=False,
                                      timeout=settings.media_timeout) as client:
             resp = await client.get(url, headers=headers)
@@ -209,8 +247,18 @@ class OpenAiVideoGenerator(MediaGenerator):
 
     真实文生视频通常异步:提交任务 → 轮询状态 → 下载产物。三步各抽为可覆写方法,
     测试子类注入假响应、不真连网。强制 HTTP/1.1。
+    base_url/model/api_key 可由注册表条目覆盖,否则取全局 settings.video_*。
     ⚠️ 出网会把(已脱敏的)prompt 发往第三方 —— 合规风险由配置方承担。
     """
+
+    def __init__(self, base_url=None, model_id=None, api_key=None):
+        self._ov_base = base_url
+        self._ov_model = model_id
+        self._ov_key = api_key
+
+    def _base(self): return self._ov_base or settings.video_base_url
+    def _model(self): return self._ov_model or settings.video_model
+    def _key(self): return self._ov_key or settings.video_api_key
 
     async def generate(self, asset_type: str, prompt: str) -> dict | None:
         if (asset_type or "").upper() != "VIDEO":
@@ -242,10 +290,10 @@ class OpenAiVideoGenerator(MediaGenerator):
         """提交生成任务,返回 job_id。"""
         import httpx
 
-        url = settings.video_base_url.rstrip("/") + "/v1/videos/generations"
+        url = self._base().rstrip("/") + "/v1/videos/generations"
         headers = {"Content-Type": "application/json",
-                   "Authorization": f"Bearer {settings.video_api_key}"}
-        payload = {"model": settings.video_model, "prompt": prompt}
+                   "Authorization": f"Bearer {self._key()}"}
+        payload = {"model": self._model(), "prompt": prompt}
         async with httpx.AsyncClient(http1=True, http2=False,
                                      timeout=settings.video_timeout) as client:
             resp = await client.post(url, json=payload, headers=headers)
@@ -257,8 +305,8 @@ class OpenAiVideoGenerator(MediaGenerator):
         """查询任务状态。"""
         import httpx
 
-        url = settings.video_base_url.rstrip("/") + f"/v1/videos/generations/{job_id}"
-        headers = {"Authorization": f"Bearer {settings.video_api_key}"}
+        url = self._base().rstrip("/") + f"/v1/videos/generations/{job_id}"
+        headers = {"Authorization": f"Bearer {self._key()}"}
         async with httpx.AsyncClient(http1=True, http2=False,
                                      timeout=settings.video_timeout) as client:
             resp = await client.get(url, headers=headers)
@@ -313,3 +361,39 @@ def get_media_generator() -> MediaGenerator:
     if image_gen is None and video_gen is None:
         return MockMediaGenerator()   # 全 mock(默认零外联)
     return CompositeMediaGenerator(image_gen=image_gen, video_gen=video_gen)
+
+
+def _resolve_key(api_key_ref):
+    """注册表别名 → env SELLM_MODELKEY_<REF> 真实 key(与 llm._resolve_key 对齐)。"""
+    if not api_key_ref:
+        return None
+    import os
+    return os.environ.get("SELLM_MODELKEY_" + api_key_ref.strip().upper()) or None
+
+
+def get_media_generator_for(model_entry, asset_type: str) -> MediaGenerator:
+    """据路由选中的注册表条目建媒体生成器(图/视频);条目缺失/缺key/不支持的模态 → 回退 get_media_generator()。
+
+    provider=wanx → 万相文生图;provider=openai-compatible → OpenAI 兼容(图按 IMAGE、视频按 VIDEO)。
+    AUDIO 等暂无真实适配器 → 回退(mock 占位)。base_url/model_id/key 来自注册表条目。
+    """
+    if not model_entry:
+        return get_media_generator()
+    provider = model_entry.get("provider")
+    key = _resolve_key(model_entry.get("apiKeyRef"))
+    base_url = model_entry.get("baseUrl")
+    model_id = model_entry.get("modelId")
+    if not (key and base_url and model_id):
+        return get_media_generator()   # 缺 key/地址 → 回退(默认 mock,不外联)
+
+    t = (asset_type or "").upper()
+    if t in ("IMAGE", "PICTUREBOOK"):
+        if provider == "wanx":
+            return CompositeMediaGenerator(image_gen=WanxImageGenerator(base_url, model_id, key))
+        if provider == "openai-compatible":
+            return CompositeMediaGenerator(image_gen=OpenAiImageGenerator(base_url, model_id, key))
+    elif t == "VIDEO":
+        if provider == "openai-compatible":
+            return CompositeMediaGenerator(video_gen=OpenAiVideoGenerator(base_url, model_id, key))
+    # AUDIO / 不支持的 provider → 回退
+    return get_media_generator()

@@ -3,7 +3,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="SELLM_", env_file=".env")
+    model_config = SettingsConfigDict(
+        env_prefix="SELLM_", env_file=".env", protected_namespaces=())
 
     # LLM
     ai_provider: str = "mock"  # mock | openai
@@ -47,6 +48,14 @@ class Settings(BaseSettings):
     # Java 业务层 gRPC/REST
     assessment_service_url: str = "http://localhost:8080"
     teaching_service_url: str = "http://localhost:8081"
+
+    # RabbitMQ(模型注册表变更订阅;不可用则退化 TTL,不阻断)
+    rabbitmq_host: str = "localhost"
+    rabbitmq_port: int = 5672
+    rabbitmq_user: str = "sellm"
+    rabbitmq_pass: str = "sellm_dev"
+    # 模型注册表缓存 TTL(秒)
+    model_registry_ttl: int = 60
 
 
 settings = Settings()

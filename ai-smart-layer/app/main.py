@@ -5,8 +5,16 @@ from app.agents.qa import invoke_qa
 from app.agents.teaching import invoke_teaching
 from app.agents.research import invoke_research
 from app.agents.aids import invoke_aids
+from app.agents.assessment import invoke_assessment
 
 app = FastAPI(title="SELLM AI Smart Layer", version="0.1.0")
+
+
+@app.on_event("startup")
+async def _start_registry_subscriber():
+    # 订阅模型注册表变更(RabbitMQ),收到即失效缓存;不可用则退化 TTL,不阻断启动
+    from app.routing.registry_subscriber import start_subscriber
+    start_subscriber()
 
 
 @app.get("/health")
@@ -67,6 +75,12 @@ async def research_invoke(payload: dict):
 async def aids_invoke(payload: dict):
     """智能教具 Agent 文生素材描述生成(接收脱敏后 type + prompt)。"""
     return await invoke_aids(payload)
+
+
+@app.post("/v1/agents/assessment/invoke")
+async def assessment_invoke(payload: dict):
+    """智能评估 Agent 报告/IEP/诊断/阶段评估草案生成(接收脱敏后 task + prompt,不还原)。"""
+    return await invoke_assessment(payload)
 
 
 @app.post("/v1/agents/{agent_name}/invoke")
