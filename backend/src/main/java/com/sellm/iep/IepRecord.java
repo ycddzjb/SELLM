@@ -5,6 +5,7 @@ public class IepRecord {
     private Long reportId;
     private Long diagnosisId;
     private Long cycleId;        // 二期:来源训练周期(据阶段评估优化生成的新版 IEP)
+    private Long baselineAssessmentId; // 阶段二:IEP 基线来源的量表评估 id(可空)
     private Long childId;
     private String draft;
     private String finalizedContent;
@@ -36,6 +37,8 @@ public class IepRecord {
     public void setDiagnosisId(Long diagnosisId) { this.diagnosisId = diagnosisId; }
     public Long getCycleId() { return cycleId; }
     public void setCycleId(Long cycleId) { this.cycleId = cycleId; }
+    public Long getBaselineAssessmentId() { return baselineAssessmentId; }
+    public void setBaselineAssessmentId(Long baselineAssessmentId) { this.baselineAssessmentId = baselineAssessmentId; }
     public Long getChildId() { return childId; }
     public void setChildId(Long childId) { this.childId = childId; }
     public String getDraft() { return draft; }

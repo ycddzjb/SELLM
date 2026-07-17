@@ -88,6 +88,9 @@ public class ChildRepository {
         c.setReassessDate(dateStr(row.get("reassessDate")));
         c.setIepDueDate(dateStr(row.get("iepDueDate")));
         c.setInterventionProgress((String) row.get("interventionProgress"));
+        c.setDisorderLevel((String) row.get("disorderLevel"));
+        c.setLastAssessmentBaseline((String) row.get("lastAssessmentBaseline"));
+        c.setQuarterlyGoal((String) row.get("quarterlyGoal"));
         return c;
     }
 
@@ -99,6 +102,9 @@ public class ChildRepository {
         row.put("reassessDate", child.getReassessDate());
         row.put("iepDueDate", child.getIepDueDate());
         row.put("interventionProgress", child.getInterventionProgress());
+        row.put("disorderLevel", child.getDisorderLevel());
+        row.put("lastAssessmentBaseline", child.getLastAssessmentBaseline());
+        row.put("quarterlyGoal", child.getQuarterlyGoal());
     }
 
     /** DATE 列回读可能是 java.sql.Date / String,统一转 ISO yyyy-MM-dd 字符串。 */

@@ -20,6 +20,7 @@ public class IepRecordRepository {
         row.put("reportId", r.getReportId());
         row.put("diagnosisId", r.getDiagnosisId());
         row.put("cycleId", r.getCycleId());
+        row.put("baselineAssessmentId", r.getBaselineAssessmentId());
         row.put("childId", r.getChildId());
         row.put("draft", r.getDraft());
         row.put("finalizedContent", r.getFinalizedContent());
@@ -52,6 +53,7 @@ public class IepRecordRepository {
             (String) row.get("draft"), (String) row.get("finalizedContent"),
             (String) row.get("status"));
         r.setCycleId(asLong(row.get("cycleId")));
+        r.setBaselineAssessmentId(asLong(row.get("baselineAssessmentId")));
         return r;
     }
 

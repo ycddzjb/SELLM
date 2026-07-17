@@ -11,6 +11,7 @@ public interface DiagnosisMapper {
     Map<String, Object> findById(@Param("id") Long id);
     List<Map<String, Object>> findByChildId(@Param("childId") Long childId);
     void updateResult(@Param("id") Long id, @Param("dimensions") String dimensions, @Param("draft") String draft);
+    void updateAssessmentId(@Param("id") Long id, @Param("assessmentId") Long assessmentId);
     void updateDraftEdited(@Param("id") Long id, @Param("draft") String draft);
     void updateFinalized(@Param("id") Long id, @Param("content") String content);
 }

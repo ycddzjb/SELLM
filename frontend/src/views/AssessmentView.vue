@@ -5,12 +5,20 @@
       <el-form-item label="儿童ID">
         <el-input v-model="childId" placeholder="从儿童档案页点'评估'带入,或手填" />
       </el-form-item>
+      <el-form-item label="评估目的">
+        <el-select v-model="purpose" clearable placeholder="按流程筛选:筛查/诊断/功能评估/疗效" style="width:100%" @change="reloadScales">
+          <el-option v-for="p in ASSESSMENT_PURPOSES" :key="p.code" :label="p.label" :value="p.code" />
+        </el-select>
+        <div style="margin-top:4px;color:#909399;font-size:12px">
+          按「筛查→诊断→制定IEP→疗效追踪」流程选择合适目的的量表
+        </div>
+      </el-form-item>
       <el-form-item label="选择量表">
         <el-select v-model="scaleId" placeholder="选择量表" style="width:100%" @change="onScaleChange">
           <el-option
             v-for="s in scales"
             :key="s.scaleId"
-            :label="`${s.name}(${disorderLabel(s.disorderType)})`"
+            :label="scaleOptionLabel(s)"
             :value="s.scaleId"
           />
         </el-select>
@@ -74,7 +82,7 @@ import { submitAssessment } from '../api/assessments'
 import { listScales, getScale } from '../api/scales'
 import { recommendedScales } from '../api/children'
 import { uploadMedia, analyzeMedia } from '../api/media'
-import { disorderLabel } from '../api/meta'
+import { disorderLabel, ASSESSMENT_PURPOSES, purposeCsvToLabels } from '../api/meta'
 
 const route = useRoute()
 const router = useRouter()
@@ -82,6 +90,7 @@ const childId = ref(route.query.childId || '')
 
 const scales = ref([])
 const scaleId = ref('')
+const purpose = ref('')
 const showAllScales = ref(false)
 const items = ref([])
 const answers = reactive({})
@@ -136,13 +145,19 @@ function adoptSuggestions() {
 async function reloadScales() {
   try {
     if (!showAllScales.value && childId.value) {
-      const rec = await recommendedScales(Number(childId.value))
+      const rec = await recommendedScales(Number(childId.value), purpose.value || undefined)
       if (rec && rec.length) { scales.value = rec; return }
       showAllScales.value = true
       ElMessage.info('该儿童无对应推荐量表,已显示全部')
     }
     scales.value = await listScales()
   } catch (e) { scales.value = [] }
+}
+
+// 选项标签:量表名(品类) + 评估目的
+function scaleOptionLabel(s) {
+  const p = purposeCsvToLabels(s.purpose)
+  return `${s.name}(${disorderLabel(s.disorderType)})` + (p ? ` · ${p}` : '')
 }
 
 async function onScaleChange(id) {

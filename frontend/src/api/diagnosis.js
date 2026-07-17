@@ -13,6 +13,10 @@ export const addDiagnosisMedia = (id, formData) =>
 export const generateDiagnosis = (id, subjectNames) =>
   http.post(`/diagnoses/${id}/generate`, { subjectNames: subjectNames || [] })
 
+// 生成施测方案(据量表维度+儿童档案,产结构化方案文本供线下施测);入参 {childId, scaleId}
+export const generateAssessmentPlan = (payload) =>
+  http.post('/diagnoses/assessment-plan', payload, { timeout: 120000 })
+
 export const editDiagnosis = (id, draft) => http.put(`/diagnoses/${id}`, { draft })
 export const finalizeDiagnosis = (id, content) => http.post(`/diagnoses/${id}/finalize`, { content })
 export const getDiagnosis = (id) => http.get(`/diagnoses/${id}`)

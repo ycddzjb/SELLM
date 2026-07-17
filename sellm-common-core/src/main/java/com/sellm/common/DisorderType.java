@@ -11,7 +11,8 @@ public enum DisorderType {
     SENSORY_INTEGRATION("感统失调"),
     CEREBRAL_PALSY("脑瘫"),
     ADHD("注意缺陷多动障碍"),
-    HEARING_VISION("听视障");
+    HEARING_VISION("听视障"),
+    ADAPTIVE_BEHAVIOR("适应行为");
 
     private final String label;
 

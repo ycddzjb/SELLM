@@ -3,6 +3,8 @@ package com.sellm.diagnosis;
 import com.sellm.anonymizer.AnonymizationException;
 import com.sellm.anonymizer.AnonymizationResult;
 import com.sellm.anonymizer.Anonymizer;
+import com.sellm.assessment.Assessment;
+import com.sellm.assessment.AssessmentRepository;
 import com.sellm.child.Child;
 import com.sellm.child.ChildRepository;
 import com.sellm.common.BusinessException;
@@ -30,9 +32,11 @@ public class DiagnosisAppService {
     private final DiagnosisRepository repo;
     private final DiagnosisMediaRepository mediaRepo;
     private final DiagnosisService diagnosisService;
+    private final AssessmentPlanService assessmentPlanService;
     private final MediaRecognizer mediaRecognizer;
     private final ChildRepository childRepository;
     private final ScaleRepository scaleRepository;
+    private final AssessmentRepository assessmentRepository;
     private final OrganizationRepository organizationRepository;
     private final ObjectStorage objectStorage;
     private final Anonymizer anonymizer;
@@ -40,16 +44,20 @@ public class DiagnosisAppService {
     private final AccessGuard accessGuard;
 
     public DiagnosisAppService(DiagnosisRepository repo, DiagnosisMediaRepository mediaRepo,
-                               DiagnosisService diagnosisService, MediaRecognizer mediaRecognizer,
+                               DiagnosisService diagnosisService, AssessmentPlanService assessmentPlanService,
+                               MediaRecognizer mediaRecognizer,
                                ChildRepository childRepository, ScaleRepository scaleRepository,
+                               AssessmentRepository assessmentRepository,
                                OrganizationRepository organizationRepository, ObjectStorage objectStorage,
                                Anonymizer anonymizer, CurrentUser currentUser, AccessGuard accessGuard) {
         this.repo = repo;
         this.mediaRepo = mediaRepo;
         this.diagnosisService = diagnosisService;
+        this.assessmentPlanService = assessmentPlanService;
         this.mediaRecognizer = mediaRecognizer;
         this.childRepository = childRepository;
         this.scaleRepository = scaleRepository;
+        this.assessmentRepository = assessmentRepository;
         this.organizationRepository = organizationRepository;
         this.objectStorage = objectStorage;
         this.anonymizer = anonymizer;
@@ -62,6 +70,27 @@ public class DiagnosisAppService {
         Child child = requireChild(childId);
         return repo.save(new Diagnosis(null, childId, currentUser.require().getUserId(),
             scaleId, structuredInput, null, null, null, "DRAFT"));
+    }
+
+    /**
+     * 生成施测方案:据量表维度 + 该儿童档案,产一份结构化施测方案(供线下逐项评估),不落库。
+     * 行级权限;量表不存在/儿童不存在抛 400。
+     */
+    public String generateAssessmentPlan(Long childId, String scaleId) {
+        Child child = requireChild(childId);   // 含行级权限校验
+        if (scaleId == null || scaleId.isBlank()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "请选择量表");
+        }
+        Scale scale = scaleRepository.findById(scaleId);
+        if (scale == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "量表不存在");
+        }
+        String schoolName = organizationRepository.nameOf(child.getOrgId());
+        try {
+            return assessmentPlanService.generatePlan(scale, child, schoolName);
+        } catch (AnonymizationException ae) {
+            throw new BusinessException(ErrorCode.ANONYMIZATION_FAILED, "脱敏校验未通过,已阻断出网");
+        }
     }
 
     /**
@@ -113,15 +142,22 @@ public class DiagnosisAppService {
             ? safeNames(subjectNames)
             : (child.getName() != null && !child.getName().isBlank() ? List.of(child.getName()) : List.of());
 
+        // 消费该儿童最近的量表评估结果(优先匹配诊断关联的量表),喂进诊断生成,并落库其 id 供反查基线来源
+        Assessment baseAssessment = latestAssessment(d.getChildId(), d.getScaleId());
+        String assessmentSummary = assessmentSummary(baseAssessment);
+
         String[] sections;
         try {
             sections = diagnosisService.generate(
                 child.getName() == null ? "该儿童" : child.getName(),
-                schoolName, scale, recognized.toString(), d.getInputSummary());
+                schoolName, scale, recognized.toString(), d.getInputSummary(), assessmentSummary);
         } catch (com.sellm.anonymizer.AnonymizationException ae) {
             throw new BusinessException(ErrorCode.ANONYMIZATION_FAILED, "脱敏校验未通过,已阻断出网");
         }
         repo.updateResult(diagnosisId, sections[0], sections[1]);
+        if (baseAssessment != null) {
+            repo.updateAssessmentId(diagnosisId, baseAssessment.getId());
+        }
         return repo.findById(diagnosisId);
     }
 
@@ -160,6 +196,30 @@ public class DiagnosisAppService {
     public List<DiagnosisMedia> listMedia(Long diagnosisId) {
         requireOwned(diagnosisId);
         return mediaRepo.listByDiagnosis(diagnosisId);
+    }
+
+    /**
+     * 取该儿童最近的量表评估:优先取与诊断关联量表(scaleId)一致的,无匹配则取最近任意一条。
+     * 无评估返回 null(诊断退化为纯多模态)。
+     */
+    private Assessment latestAssessment(Long childId, String scaleId) {
+        List<Assessment> list = assessmentRepository.listByChild(childId); // 已按 id DESC(最近在前)
+        if (list == null || list.isEmpty()) return null;
+        if (scaleId != null && !scaleId.isBlank()) {
+            for (Assessment a : list) {
+                if (scaleId.equals(a.getScaleId())) return a;
+            }
+        }
+        return list.get(0);
+    }
+
+    /** 把评估格式化为喂给诊断生成的一段文本;null 返回 null。 */
+    private String assessmentSummary(Assessment pick) {
+        if (pick == null) return null;
+        return String.format("量表[%s] 总分%.1f · 分段%s;%s",
+            pick.getScaleId(), pick.getTotalScore(),
+            pick.getBandLabel() == null ? "" : pick.getBandLabel(),
+            pick.getInterpretation() == null ? "" : pick.getInterpretation());
     }
 
     // ── 内部校验 ──

@@ -11,6 +11,7 @@ public class Diagnosis {
     private String draft;            // 诊断报告草案(叙述)
     private String finalizedContent;
     private String status;           // DRAFT / FINALIZED
+    private Long assessmentId;       // 生成时所用的量表评估 id(基线来源,可空)
 
     public Diagnosis() {}
 
@@ -45,4 +46,6 @@ public class Diagnosis {
     public void setFinalizedContent(String finalizedContent) { this.finalizedContent = finalizedContent; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+    public Long getAssessmentId() { return assessmentId; }
+    public void setAssessmentId(Long assessmentId) { this.assessmentId = assessmentId; }
 }

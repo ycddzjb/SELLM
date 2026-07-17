@@ -25,6 +25,7 @@ public class DiagnosisRepository {
         row.put("draft", d.getDraft());
         row.put("finalizedContent", d.getFinalizedContent());
         row.put("status", d.getStatus());
+        row.put("assessmentId", d.getAssessmentId());
         mapper.insert(row);
         d.setId(((Number) row.get("id")).longValue());
         return d;
@@ -48,6 +49,11 @@ public class DiagnosisRepository {
         mapper.updateResult(id, dimensions, draft);
     }
 
+    /** 回填诊断生成时所用的量表评估 id(基线来源)。 */
+    public void updateAssessmentId(Long id, Long assessmentId) {
+        mapper.updateAssessmentId(id, assessmentId);
+    }
+
     /** 教师编辑草案(仅 DRAFT)。 */
     public void updateDraft(Long id, String draft) {
         mapper.updateDraftEdited(id, draft);
@@ -61,7 +67,7 @@ public class DiagnosisRepository {
     }
 
     private Diagnosis toDiagnosis(Map<String, Object> row) {
-        return new Diagnosis(
+        Diagnosis d = new Diagnosis(
             ((Number) row.get("id")).longValue(),
             ((Number) row.get("childId")).longValue(),
             row.get("ownerId") == null ? null : ((Number) row.get("ownerId")).longValue(),
@@ -71,5 +77,7 @@ public class DiagnosisRepository {
             (String) row.get("draft"),
             (String) row.get("finalizedContent"),
             (String) row.get("status"));
+        d.setAssessmentId(row.get("assessmentId") == null ? null : ((Number) row.get("assessmentId")).longValue());
+        return d;
     }
 }

@@ -66,6 +66,7 @@ public class IepController {
     }
 
     private IepResponse toResponse(IepRecord r) {
-        return new IepResponse(r.getId(), r.getDraft(), r.getFinalizedContent(), r.getStatus());
+        return new IepResponse(r.getId(), r.getDraft(), r.getFinalizedContent(), r.getStatus(),
+            r.getChildId(), r.getDiagnosisId(), r.getReportId(), r.getCycleId());
     }
 }

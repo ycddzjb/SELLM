@@ -39,7 +39,7 @@ public class DiagnosisService {
      * @return [0]=结构化维度文本, [1]=诊断报告草案
      */
     public String[] generate(String childName, String schoolName, Scale scale,
-                             String recognizedText, String structuredInput) {
+                             String recognizedText, String structuredInput, String assessmentSummary) {
         String disorder = scale != null ? scale.getDisorderType() : "特殊儿童";
         List<KnowledgeDoc> docs = ragRetriever.retrieveByCategory(
             "能力维度 等级 障碍 " + (disorder == null ? "" : disorder) + " " + safe(recognizedText),
@@ -65,6 +65,9 @@ public class DiagnosisService {
         }
         if (structuredInput != null && !structuredInput.isBlank()) {
             prompt.append("结构化训练表现: ").append(structuredInput).append("\n");
+        }
+        if (assessmentSummary != null && !assessmentSummary.isBlank()) {
+            prompt.append("量表评估结果: ").append(assessmentSummary).append("\n");
         }
         prompt.append("多模态素材识别: ").append(safe(recognizedText)).append("\n");
         prompt.append("可参考的量表体系知识:\n").append(knowledge);

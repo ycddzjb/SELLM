@@ -13,25 +13,30 @@
         <result column="draft" property="draft"/>
         <result column="finalized_content" property="finalizedContent"/>
         <result column="status" property="status"/>
+        <result column="assessment_id" property="assessmentId"/>
     </resultMap>
 
     <insert id="insert" parameterType="map" useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO diagnosis (child_id, owner_id, scale_id, input_summary, dimensions, draft, finalized_content, status)
-        VALUES (#{childId}, #{ownerId}, #{scaleId}, #{inputSummary}, #{dimensions}, #{draft}, #{finalizedContent}, #{status})
+        INSERT INTO diagnosis (child_id, owner_id, scale_id, input_summary, dimensions, draft, finalized_content, status, assessment_id)
+        VALUES (#{childId}, #{ownerId}, #{scaleId}, #{inputSummary}, #{dimensions}, #{draft}, #{finalizedContent}, #{status}, #{assessmentId})
     </insert>
 
     <select id="findById" parameterType="long" resultMap="diagMap">
-        SELECT id, child_id, owner_id, scale_id, input_summary, dimensions, draft, finalized_content, status
+        SELECT id, child_id, owner_id, scale_id, input_summary, dimensions, draft, finalized_content, status, assessment_id
         FROM diagnosis WHERE id = #{id}
     </select>
 
     <select id="findByChildId" parameterType="long" resultMap="diagMap">
-        SELECT id, child_id, owner_id, scale_id, input_summary, dimensions, draft, finalized_content, status
+        SELECT id, child_id, owner_id, scale_id, input_summary, dimensions, draft, finalized_content, status, assessment_id
         FROM diagnosis WHERE child_id = #{childId} ORDER BY id DESC
     </select>
 
     <update id="updateResult">
         UPDATE diagnosis SET dimensions = #{dimensions}, draft = #{draft} WHERE id = #{id}
+    </update>
+
+    <update id="updateAssessmentId">
+        UPDATE diagnosis SET assessment_id = #{assessmentId} WHERE id = #{id}
     </update>
 
     <update id="updateDraftEdited">

@@ -41,14 +41,20 @@ class DiagnosisApiTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired UserRepository userRepository;
 
+    /** 捕获最近一次 prompt,供断言诊断是否消费了量表评估结果。 */
+    static final java.util.concurrent.atomic.AtomicReference<String> LAST_PROMPT =
+        new java.util.concurrent.atomic.AtomicReference<>("");
+
     @TestConfiguration
     static class StubAi {
-        /** 产符合分隔符格式的响应,验证结构化拆分。 */
+        /** 产符合分隔符格式的响应,验证结构化拆分;并记录 prompt。 */
         @Bean @Primary
         AiGateway stubGateway() {
-            return (PromptRequest req) ->
-                "===维度结构===\n动作: 中度缺陷 | 精细动作弱 | 剥珠正确率低\n语言沟通: 轻度缺陷 | 表达少 | 词汇不足\n"
-                + "===诊断报告===\n该儿童在精细动作与语言沟通方面需重点干预。";
+            return (PromptRequest req) -> {
+                LAST_PROMPT.set(req.getPrompt());
+                return "===维度结构===\n动作: 中度缺陷 | 精细动作弱 | 剥珠正确率低\n语言沟通: 轻度缺陷 | 表达少 | 词汇不足\n"
+                    + "===诊断报告===\n该儿童在精细动作与语言沟通方面需重点干预。";
+            };
         }
     }
 
@@ -58,6 +64,9 @@ class DiagnosisApiTest {
         jdbc.update("DELETE FROM scale");
         jdbc.update("INSERT INTO scale(scale_id,name,version,disorder_type) VALUES ('cars','CARS','v1','ASD')");
         jdbc.update("INSERT INTO scale_item(scale_id,item_id,stem,dimension) VALUES ('cars','q1','社交','社交')");
+        // 计分分段(供内嵌量表评估 submit 计分;score 3 命中 0-4)
+        jdbc.update("DELETE FROM score_band");
+        jdbc.update("INSERT INTO score_band(scale_id,lower_bound,upper_bound,label,interpretation) VALUES ('cars',0,4,'正常','未见明显异常')");
     }
 
     private String teacherToken() throws Exception {
@@ -105,6 +114,30 @@ class DiagnosisApiTest {
             .andExpect(jsonPath("$.data.dimensions").value(org.hamcrest.Matchers.containsString("|")))
             .andExpect(jsonPath("$.data.dimensions").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("==="))))
             .andExpect(jsonPath("$.data.draft").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("==="))));
+    }
+
+    @Test
+    void 诊断生成消费该儿童最近的量表评估结果() throws Exception {
+        String token = teacherToken();
+        long childId = createChild(token);
+        // 先做一次量表评估(cars)
+        mvc.perform(post("/api/assessments").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of(
+                    "childId", childId, "scaleId", "cars",
+                    "answers", java.util.List.of(Map.of("itemId", "q1", "score", 3))))))
+            .andExpect(status().isOk());
+        // 建诊断并生成
+        long diagId = createDiagnosis(token, childId);
+        mvc.perform(post("/api/diagnoses/" + diagId + "/generate")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isOk())
+            // 阶段二:诊断落库所用评估的 id(基线来源可反查)
+            .andExpect(jsonPath("$.data.assessmentId").isNumber());
+        // prompt 应含量表评估结果段(证明诊断消费了评估分数)
+        org.assertj.core.api.Assertions.assertThat(LAST_PROMPT.get()).contains("量表评估结果");
+        org.assertj.core.api.Assertions.assertThat(LAST_PROMPT.get()).contains("cars");
     }
 
     @Test

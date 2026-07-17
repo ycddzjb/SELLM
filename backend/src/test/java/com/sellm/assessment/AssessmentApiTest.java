@@ -1,6 +1,8 @@
 package com.sellm.assessment;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sellm.aigateway.AiGateway;
+import com.sellm.aigateway.PromptRequest;
 import com.sellm.support.AuthTestSupport;
 import com.sellm.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -8,6 +10,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -32,6 +37,14 @@ class AssessmentApiTest {
     private JdbcTemplate jdbc;
     @Autowired
     private UserRepository userRepository;
+
+    @TestConfiguration
+    static class StubAi {
+        @Bean @Primary
+        AiGateway stubGateway() {
+            return (PromptRequest req) -> "功能域分析:社交-达标;沟通-未达标,建议加强。";
+        }
+    }
 
     @BeforeEach
     void seedScale() {
@@ -63,7 +76,30 @@ class AssessmentApiTest {
                                        Map.of("itemId","q2","score",3))))))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.data.bandLabel").value("轻-中度"))
-            .andExpect(jsonPath("$.data.id").isNumber());
+            .andExpect(jsonPath("$.data.id").isNumber())
+            // 按功能域聚合得分:社交/沟通两域
+            .andExpect(jsonPath("$.data.domainScores.length()").value(2))
+            .andExpect(jsonPath("$.data.domainScores[?(@.dimension=='社交')]").isNotEmpty())
+            .andExpect(jsonPath("$.data.domainScores[?(@.dimension=='沟通')]").isNotEmpty());
+    }
+
+    @Test
+    void 据答题AI分析各功能域填训练表现() throws Exception {
+        String token = AuthTestSupport.registerAndLogin(mvc, json, userRepository, "asm_ana", "pw123456", "TEACHER");
+        String cb = mvc.perform(post("/api/children").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("name","小红","disorderType","ASD","orgId",1))))
+            .andReturn().getResponse().getContentAsString();
+        long childId = json.readTree(cb).path("data").asLong();
+
+        mvc.perform(post("/api/assessments/analyze").header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of(
+                    "childId", childId, "scaleId", "cars",
+                    "answers", List.of(Map.of("itemId","q1","score",4),
+                                       Map.of("itemId","q2","score",1))))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content").value(org.hamcrest.Matchers.containsString("功能域")));
     }
 
     @Test

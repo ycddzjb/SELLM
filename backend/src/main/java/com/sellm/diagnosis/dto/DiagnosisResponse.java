@@ -11,6 +11,7 @@ public class DiagnosisResponse {
     private String draft;
     private String finalizedContent;
     private String status;
+    private Long assessmentId;
 
     public static DiagnosisResponse of(Diagnosis d) {
         DiagnosisResponse r = new DiagnosisResponse();
@@ -22,6 +23,7 @@ public class DiagnosisResponse {
         r.draft = d.getDraft();
         r.finalizedContent = d.getFinalizedContent();
         r.status = d.getStatus();
+        r.assessmentId = d.getAssessmentId();
         return r;
     }
 
@@ -33,4 +35,5 @@ public class DiagnosisResponse {
     public String getDraft() { return draft; }
     public String getFinalizedContent() { return finalizedContent; }
     public String getStatus() { return status; }
+    public Long getAssessmentId() { return assessmentId; }
 }

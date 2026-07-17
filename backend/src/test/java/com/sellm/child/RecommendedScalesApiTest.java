@@ -28,9 +28,11 @@ class RecommendedScalesApiTest {
 
     @BeforeEach
     void seedScales() {
-        jdbc.update("DELETE FROM scale WHERE scale_id IN ('rec_asd','rec_lang')");
-        jdbc.update("INSERT INTO scale(scale_id,name,version,disorder_type) VALUES ('rec_asd','ASD量表','v1','ASD')");
-        jdbc.update("INSERT INTO scale(scale_id,name,version,disorder_type) VALUES ('rec_lang','语言量表','v1','LANGUAGE')");
+        jdbc.update("DELETE FROM scale WHERE scale_id IN ('rec_asd','rec_asd2','rec_lang')");
+        // rec_asd: 筛查+疗效  rec_asd2: 诊断  rec_lang: 语言/筛查
+        jdbc.update("INSERT INTO scale(scale_id,name,version,disorder_type,purpose) VALUES ('rec_asd','ASD筛查量表','v1','ASD','SCREENING,EFFICACY')");
+        jdbc.update("INSERT INTO scale(scale_id,name,version,disorder_type,purpose) VALUES ('rec_asd2','ASD诊断量表','v1','ASD','DIAGNOSIS')");
+        jdbc.update("INSERT INTO scale(scale_id,name,version,disorder_type,purpose) VALUES ('rec_lang','语言量表','v1','LANGUAGE','SCREENING')");
     }
 
     @Test
@@ -65,5 +67,43 @@ class RecommendedScalesApiTest {
         mvc.perform(get("/api/children/" + other.getId() + "/recommended-scales")
                 .header("Authorization", "Bearer " + token))
             .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void 按诊断目的筛选只得诊断量表() throws Exception {
+        String token = AuthTestSupport.registerAndLogin(mvc, json, userRepo, "rec_t4", "secret123", "TEACHER", 404L);
+        Child child = childRepo.save(new Child(null, "诊断娃", "ASD", 404L));
+
+        mvc.perform(get("/api/children/" + child.getId() + "/recommended-scales")
+                .param("purpose", "DIAGNOSIS")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[?(@.scaleId == 'rec_asd2')]").isNotEmpty())
+            .andExpect(jsonPath("$.data[?(@.scaleId == 'rec_asd')]").isEmpty());
+    }
+
+    @Test
+    void 按疗效目的命中CSV多值量表() throws Exception {
+        String token = AuthTestSupport.registerAndLogin(mvc, json, userRepo, "rec_t5", "secret123", "TEACHER", 405L);
+        Child child = childRepo.save(new Child(null, "疗效娃", "ASD", 405L));
+
+        // rec_asd 的 purpose 是 'SCREENING,EFFICACY',按 EFFICACY 应命中
+        mvc.perform(get("/api/children/" + child.getId() + "/recommended-scales")
+                .param("purpose", "EFFICACY")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[?(@.scaleId == 'rec_asd')]").isNotEmpty())
+            .andExpect(jsonPath("$.data[?(@.scaleId == 'rec_asd2')]").isEmpty());
+    }
+
+    @Test
+    void 非法目的码返回400() throws Exception {
+        String token = AuthTestSupport.registerAndLogin(mvc, json, userRepo, "rec_t6", "secret123", "TEACHER", 406L);
+        Child child = childRepo.save(new Child(null, "娃", "ASD", 406L));
+
+        mvc.perform(get("/api/children/" + child.getId() + "/recommended-scales")
+                .param("purpose", "NOPE")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isBadRequest());
     }
 }

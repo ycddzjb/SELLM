@@ -37,6 +37,15 @@ public class DiagnosisController {
             appService.create(req.getChildId(), req.getScaleId(), req.getStructuredInput())));
     }
 
+    /** 生成施测方案:据量表维度 + 儿童档案产结构化施测方案(供线下逐项评估),不落库。 */
+    @PostMapping("/assessment-plan")
+    public Result<PlanText> assessmentPlan(@RequestBody GenerateDiagnosisRequest req) {
+        return Result.ok(new PlanText(appService.generateAssessmentPlan(req.getChildId(), req.getScaleId())));
+    }
+
+    /** 施测方案返回体。 */
+    public record PlanText(String content) {}
+
     /** 挂多模态素材并识别(file 为图片/视频/音频;noteText 为文本)。 */
     @PostMapping("/{id}/media")
     public Result<Long> addMedia(@PathVariable Long id,

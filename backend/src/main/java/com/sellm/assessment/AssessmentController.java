@@ -29,7 +29,8 @@ public class AssessmentController {
         }
         Assessment saved = appService.submit(req.getChildId(), req.getScaleId(), answers);
         return Result.ok(new AssessmentResponse(saved.getId(), saved.getTotalScore(),
-            saved.getBandLabel(), saved.getInterpretation()));
+            saved.getBandLabel(), saved.getInterpretation(),
+            appService.computeDomainScores(req.getScaleId(), answers)));
     }
 
     @GetMapping
@@ -41,4 +42,20 @@ public class AssessmentController {
         }
         return Result.ok(out);
     }
+
+    /** 据评测答案自动分析各功能域表现,返回可填入"训练表现"的结构化文本(AI 草案,可编辑)。 */
+    @PostMapping("/analyze")
+    public Result<AnalysisText> analyze(@RequestBody SubmitAssessmentRequest req) {
+        List<Answer> answers = new ArrayList<>();
+        if (req.getAnswers() != null) {
+            for (SubmitAssessmentRequest.AnswerDto a : req.getAnswers()) {
+                answers.add(new Answer(a.getItemId(), a.getScore()));
+            }
+        }
+        return Result.ok(new AnalysisText(
+            appService.analyzePerformance(req.getChildId(), req.getScaleId(), answers)));
+    }
+
+    /** 分析文本返回体。 */
+    public record AnalysisText(String content) {}
 }

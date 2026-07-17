@@ -53,8 +53,10 @@ public class IepAppService {
         String conclusion = report.getFinalizedContent() != null
             ? report.getFinalizedContent() : report.getDraft();
         Iep domain = iepService.generateDraft(child.getName(), schoolName, conclusion, profileContext(child));
-        return recordRepository.save(new IepRecord(null, reportId, null, report.getChildId(),
-            domain.getDraft(), null, "DRAFT"));
+        IepRecord rec = new IepRecord(null, reportId, null, report.getChildId(),
+            domain.getDraft(), null, "DRAFT");
+        rec.setBaselineAssessmentId(report.getAssessmentId());   // 报告链路:基线来源=报告所基于的评估
+        return recordRepository.save(rec);
     }
 
     /** 入口:优先诊断链路(diagnosisId),否则旧报告链路(reportId)。 */
@@ -84,8 +86,10 @@ public class IepAppService {
         String report = diag.getFinalizedContent() != null ? diag.getFinalizedContent() : diag.getDraft();
         Iep domain = iepService.generateFromDiagnosis(
             child.getName(), schoolName, diag.getDimensions(), report, profileContext(child));
-        return recordRepository.save(new IepRecord(null, null, diagnosisId, diag.getChildId(),
-            domain.getDraft(), null, "DRAFT"));
+        IepRecord rec = new IepRecord(null, null, diagnosisId, diag.getChildId(),
+            domain.getDraft(), null, "DRAFT");
+        rec.setBaselineAssessmentId(diag.getAssessmentId());   // 诊断链路:基线来源=诊断所用的评估
+        return recordRepository.save(rec);
     }
 
     /** 把儿童档案扩展字段拼成模型可用上下文(非 PII)。 */
