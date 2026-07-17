@@ -11,16 +11,13 @@
           <el-menu-item v-if="auth.isTeacher || auth.isSuperAdmin" index="/teaching">
             <span>📚 智能教学</span>
           </el-menu-item>
-          <!-- 智能评估 + 全流程子项(紧随智能教学) -->
-          <el-menu-item v-if="auth.isTeacher || auth.isSuperAdmin" index="/diagnosis">
-            <span>🩺 智能评估</span>
-          </el-menu-item>
-          <template v-if="auth.isTeacher">
-            <el-menu-item index="/assessment"><span class="sub">· 量表评估</span></el-menu-item>
-            <el-menu-item index="/report"><span class="sub">· 评估报告</span></el-menu-item>
-            <el-menu-item index="/iep"><span class="sub">· 个别化教育计划</span></el-menu-item>
-            <el-menu-item index="/training"><span class="sub">· 训练对比评估</span></el-menu-item>
-          </template>
+          <!-- 智能评估:三个过程(诊断评估→IEP→训练追踪),各自独立入口 -->
+          <el-sub-menu v-if="auth.isTeacher || auth.isSuperAdmin" index="assessment-group">
+            <template #title><span>🩺 智能评估</span></template>
+            <el-menu-item index="/diagnosis"><span>　　诊断评估</span></el-menu-item>
+            <el-menu-item index="/iep"><span>　　IEP计划</span></el-menu-item>
+            <el-menu-item index="/training"><span>　　训练追踪</span></el-menu-item>
+          </el-sub-menu>
           <el-menu-item v-if="auth.isTeacher || auth.isSuperAdmin" index="/aids">
             <span>🧩 智能教具</span>
           </el-menu-item>
@@ -42,6 +39,9 @@
           </el-menu-item>
           <el-menu-item v-if="auth.isSuperAdmin" index="/scale-library">
             <span>📚 量表库管理</span>
+          </el-menu-item>
+          <el-menu-item v-if="auth.isSuperAdmin" index="/model-registry">
+            <span>🧠 内置模型管理</span>
           </el-menu-item>
         </el-menu-item-group>
 

@@ -397,3 +397,92 @@
 - 量化 delta(本期 vs 上期 seq-1,达标阈值 80%)+ AI 适配性叙述(保留有效/优化低效)双轨;教师未录指标得分时量化退化为空,AI 叙述仍可产(降级)。
 - 红线沿用:脱敏硬阻断、AI 仅产 DRAFT 人工定稿、行级 AccessGuard、端点 RBAC(训练写限 TEACHER/MANAGER)、多模态识别复用一期(ASR/视频默认 mock 不外联)。
 - 后端全量 298 测试 0 失败;全量 clean install 10 模块 SUCCESS;前端 build OK。
+
+---
+
+日期:2026-06-28 · 分支:`feature/special-edu-llm`
+
+评估单体作为五大 Agent 平台「智能评估 Agent」并入的三条接缝运行时联调。最小栈:Python smart-layer(8090,mock)+ 评估服务(8080,dev + `SELLM_AI_GATEWAY_MODE=smartlayer` + `SELLM_NACOS_ENABLED=false`),不起 Nacos/网关即可验 B/C。
+
+## 关键验证(真实 curl 端到端)
+
+1. **smart-layer 评估端点直验**:`POST /v1/agents/assessment/invoke` body `{task:report, prompt:含[儿童1][学校1]占位}` → 200 `{content:"[MOCK LLM] received prompt of 72 chars", task:report, mock:true}`。Python 只见占位符。
+2. **接缝C PII 跨服务**:`GET /api/children/1/profile-anon`(admin)→ `{subjectRef:"[儿童1]", disorderType:"ASD", ...4 脱敏概要}`,**无 name/guardianUserId/orgId**;对比普通 `GET /api/children/1` 含 `"name":"小明"`、`"guardianUserId":2`。明文不出 assessment。
+3. **接缝B AI 收口端到端**:MANAGER 提交评估(child=1,cars,q1/q2=3 → 总分6 轻-中度,assessmentId=1)→ `POST /api/reports {assessmentId:1}` → DRAFT `draft:"[MOCK LLM] received prompt of 176 chars"`(即 smart-layer mock LLM 回显)。smart-layer 日志 `POST /v1/agents/assessment/invoke 200 OK` 确认评估服务真调到 Python 层。报告 draft 还原后无明文姓名(prompt 出网为脱敏文本)。
+
+## 联调结论
+
+- 三接缝运行时跑通:A(鉴权,gateway 模式需网关栈,本轮以 jwt 直跑验业务)、**B(报告生成经 SmartLayerAiGateway→Python /v1/agents/assessment/invoke→还原,链路坐实)**、**C(profile-anon 出参无 PII,红线生效)**。
+- 默认 inproc 模式行为不变;切 `SELLM_AI_GATEWAY_MODE=smartlayer` 后报告/IEP 的 AI 出网统一经 Python 层,与 qa/teaching/research/aids 一致。
+- 红线沿用并扩展:出网脱敏(Java 侧)+ Python 不还原不落库 + 跨服务只传脱敏画像(profile-anon)。
+- 验证基线:全 reactor clean install 10 模块 SUCCESS;backend 318 测试 0 失败;Python pytest 5 passed;前端 build OK。
+- 待办:接缝A 经真实网关(起 gateway+Nacos)验 X-User-* header 链路;teaching/aids 实际消费 profile-anon(属新增产品能力)。
+
+---
+
+日期:2026-06-28(补) · 分支:`feature/special-edu-llm`
+
+接缝A 经**真实网关**鉴权链路联调。栈:Nacos(docker 8848)+ smart-layer(docker 8090)+ 评估服务(8080,dev + `SELLM_NACOS_ENABLED=true` + `SELLM_AUTH_SOURCE=gateway`,注册 Nacos,filter chain 确认为 GatewayHeaderAuthFilter)+ 网关(8888,dev,Nacos 发现)。
+
+## 验证矩阵(curl,gateway 信任 header 模式)
+
+| 用例 | 结果 | 含义 |
+|---|---|---|
+| 经网关 8888 + 合法 token GET /api/children | 200 | 网关验签→注入 X-User-*→评估服务读 header→RBAC/AccessGuard 放行 |
+| 经网关无 token | 401 | 网关验签拦截 |
+| 经网关伪造 X-User-*(无 token) | 401 | 网关先剥离外来 X-User-* 再按 claims 注入,防伪造生效 |
+| 直连 8080 + 合法 token(无 header) | 401 | gateway 模式评估服务不再自验 JWT,只信网关注入 header |
+| 直连 8080 + 伪造 X-User-* header | 200 | **印证"评估服务 8080 须只对网关开放"红线的必要性** |
+
+经网关登录取 token、`GET /api/children/1/profile-anon`(A+C 综合)均 200 正常。
+
+## 联调结论
+
+- 接缝A 完整成立:网关 JwtAuthGatewayFilter 验签+剥离伪造 header+注入可信身份,评估服务 GatewayHeaderAuthFilter 信任 header 构造 AuthPrincipal,下游 RBAC/AccessGuard 无感知。四级角色与行级权限保留。
+- **真实网关联调暴露并修复配置缺陷**:`application-dev.yml` 原把 `sellm.security.auth-source` 硬写为 `jwt`(字面值),dev profile 覆盖致 `SELLM_AUTH_SOURCE` env 失效、无法切 gateway 模式;改为 `${SELLM_AUTH_SOURCE:jwt}`(默认 jwt 保直跑,env 可切)。单测/直跑无法暴露此问题。
+- 安全红线固化:信任 header 模式下绕过网关直连即可伪造身份(用例5),故评估服务端口生产必须只对网关开放(内网/安全组)——A3 部署约束为强制项。
+- backend 全量 318 测试 0 失败(dev profile 改动无回归)。
+
+---
+
+日期:2026-06-28(LLM网关) · 分支:`feature/special-edu-llm`
+
+teaching/aids/qa 接入 ModelRouter + 模型注册表路由链路真实联调。栈:本地 smart-layer(8090,含 routing 新模块,mock)+ 评估服务(8080 dev,禁 Nacos,含 model_registry)。
+
+## 路由接入(全 5 Agent)
+
+assessment/research 阶段二已接;本轮补 teaching(TEXT/STANDARD,一次路由 3 task 分支共用)、aids(文本描述 TEXT/STANDARD,媒体生成另走 MediaGenerator)、qa(pipeline 内 TEXT/FAST)。Python 全量 45 passed(既存无关失败2:test_health teaching invoke 预期过时、test_qa MockRetriever 签名)。
+
+## 路由链路 curl 验证
+
+1. 超管 `POST /api/admin/models`(provider=mock-test,TEXT/POWERFUL,enabled) → id=4。
+2. `GET /internal/models` 返回该模型。
+3. `POST /v1/agents/assessment/invoke {task:report}` → 响应 `"model":"路由测试-mock"` —— **证明 ModelRouter 从 Java 注册表拉取、按模态+档位命中、选中注册表模型**;content 仍 mock(provider 非 openai-compatible → get_llm_for 安全回退 mock,不外联)。
+4. `PUT /api/admin/models/4/enabled?value=false` → `GET /internal/models` 返空 → 路由回退 mock(TTL60s 收敛)。
+
+## 联调结论
+
+- 「注册表 → /internal/models 拉取 → ModelRouter 按模态+档位选 → Agent 标注 model」整条链路真实生效。
+- 启停即时反映到 /internal/models(enabled 过滤);smart-layer 经 TTL 收敛(RabbitMQ 热更即时刷,本轮无 broker 走 TTL)。
+- 默认/空表/全 disabled → 路由回退 mock,五红线不破,不外联。
+- 待办:真实模型出网验证需配 SELLM_MODELKEY_* + provider=openai-compatible + 外联授权(本轮未做,守"不擅自外联/不碰密钥"红线)。
+
+---
+
+日期:2026-06-28(真实模型出网) · 分支:`feature/special-edu-llm`
+
+经用户授权,用真实通义 key 验证 RegistryLLM 真出网(qwen3-vl-flash, dashscope compatible-mode)。栈:本地 smart-layer(8090)+评估服务(8080 dev,禁Nacos),均经 env 注入 SELLM_MODELKEY_QWEN(key 不入库/不入文档/用完即删)。
+
+## 验证(curl,真实出网)
+
+1. 超管建模型:provider=openai-compatible, base_url=dashscope compatible-mode, model_id=qwen3-vl-flash, apiKeyRef=QWEN, enabled, priority=1 → id=5。
+2. /internal/models 只见 apiKeyRef:"QWEN" 别名,**无 sk- 明文**(密钥红线)。
+3. 等 TTL(≤60s)缓存刷新 → POST /v1/agents/assessment/invoke {task:report} → 返回 **真实 qwen3-vl-flash 生成的中文评估报告草案**(非 mock 字符回显),"model":"通义qwen3-vl-flash"。
+4. 热更:禁用 id=5 → 等 TTL → 再调 → "model":"mock" + MOCK LLM(回退,停止出网)。
+
+## 联调结论
+
+- **完整闭环坐实**:后台建模型(零代码)→ smart-layer 拉 /internal/models → ModelRouter 按 TEXT/POWERFUL+priority 命中 → RegistryLLM 用 base_url+model_id+别名 QWEN(env 取真实 key)→ 真实 HTTP 出网通义 → 返回真实生成。
+- **不写死/热更生效**:新模型上线、一键禁用回退,均无需改代码/重启。
+- **密钥红线守住**:真实 key 仅活在进程 env,注册表/内网端点/响应/文档全程无明文,验证后即删临时 key 文件。
+- 出网为已脱敏 prompt(本例无 PII);脱敏→还原仍在 Java 评估服务侧(SmartLayerAiGateway),Python 只见占位符。

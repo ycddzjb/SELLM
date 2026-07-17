@@ -21,6 +21,11 @@ ALTER TABLE child ADD COLUMN IF NOT EXISTS monthly_goal VARCHAR(1024);
 ALTER TABLE child ADD COLUMN IF NOT EXISTS reassess_date DATE;
 ALTER TABLE child ADD COLUMN IF NOT EXISTS iep_due_date DATE;
 ALTER TABLE child ADD COLUMN IF NOT EXISTS intervention_progress VARCHAR(128);
+-- (训练方案:残障等级 + 上次评估基线;供训练方案按学生ID自动带出)
+ALTER TABLE child ADD COLUMN IF NOT EXISTS disorder_level VARCHAR(64);
+ALTER TABLE child ADD COLUMN IF NOT EXISTS last_assessment_baseline VARCHAR(2048);
+-- (儿童档案:季度干预目标,介于年度IEP目标与月度目标之间)
+ALTER TABLE child ADD COLUMN IF NOT EXISTS quarterly_goal VARCHAR(1024);
 
 -- (阶段 D 批一:儿童成长记录,单表 + log_type 区分课堂追踪/家校沟通/阶段复盘)
 CREATE TABLE IF NOT EXISTS child_log (
@@ -95,6 +100,18 @@ ALTER TABLE scale ADD COLUMN IF NOT EXISTS description VARCHAR(512);
 ALTER TABLE scale_item ADD COLUMN IF NOT EXISTS sort_order INT DEFAULT 0;
 ALTER TABLE scale_item ADD COLUMN IF NOT EXISTS max_score DOUBLE DEFAULT 4;
 
+-- (阶段 量表方法学对齐 追加 scale 选表维度:评估目的/适用月龄区间/施测成本/本土常模/信效度说明)
+ALTER TABLE scale ADD COLUMN IF NOT EXISTS purpose VARCHAR(64);            -- AssessmentPurpose CSV(可多值)
+ALTER TABLE scale ADD COLUMN IF NOT EXISTS age_min_months INT;            -- 适用最小月龄(含),null=不限
+ALTER TABLE scale ADD COLUMN IF NOT EXISTS age_max_months INT;            -- 适用最大月龄(含),null=不限
+ALTER TABLE scale ADD COLUMN IF NOT EXISTS admin_cost VARCHAR(8);         -- 施测成本 LOW/MEDIUM/HIGH,可空
+ALTER TABLE scale ADD COLUMN IF NOT EXISTS has_local_norm BOOLEAN;        -- 是否有本土常模,可空
+ALTER TABLE scale ADD COLUMN IF NOT EXISTS psychometric_notes VARCHAR(1024); -- 信效度/常模说明自由文本
+
+-- (题目批次化)每次AI生成一批题目追加入库,按批次施测;score_band/assessment 同带批次以隔离计分与记录本次测哪批。batch 默认1兼容存量。
+ALTER TABLE scale_item ADD COLUMN IF NOT EXISTS batch INT DEFAULT 1;
+ALTER TABLE score_band ADD COLUMN IF NOT EXISTS batch INT DEFAULT 1;
+
 -- (Task 3 追加 organization 表)
 CREATE TABLE IF NOT EXISTS organization (
     id      BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -164,6 +181,9 @@ CREATE TABLE IF NOT EXISTS assessment (
     created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- (题目批次化)assessment 记录本次测评所用的题目批次
+ALTER TABLE assessment ADD COLUMN IF NOT EXISTS batch INT DEFAULT 1;
+
 -- (Task 9 追加 report 表:报告记录落库)
 CREATE TABLE IF NOT EXISTS report (
     id            BIGINT PRIMARY KEY AUTO_INCREMENT,
@@ -189,6 +209,8 @@ CREATE TABLE IF NOT EXISTS iep (
     status        VARCHAR(16) NOT NULL,
     created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+-- (阶段二 打通评估-IEP)IEP 基线来源的量表评估 id
+ALTER TABLE iep ADD COLUMN IF NOT EXISTS baseline_assessment_id BIGINT;
 
 -- 诊断记录(多模态诊断):聚合多模态识别 + 结构化训练表现 + 量表知识库 → 结构化维度 + 报告草案。
 -- AI 只产 DRAFT,人工定稿 FINALIZED。dimensions 存 JSON(各维度能力等级/现存障碍/能力缺陷)。
@@ -204,6 +226,8 @@ CREATE TABLE IF NOT EXISTS diagnosis (
     status          VARCHAR(16) NOT NULL,   -- DRAFT / FINALIZED
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+-- (阶段二 打通评估-诊断)诊断生成时所用的量表评估 id,供事后反查基线来源
+ALTER TABLE diagnosis ADD COLUMN IF NOT EXISTS assessment_id BIGINT;
 
 -- 诊断关联的多模态素材:按 media_type 分流识别,transcript 存 ASR/视频识别结果文本。
 CREATE TABLE IF NOT EXISTS diagnosis_media (
@@ -253,4 +277,37 @@ CREATE TABLE IF NOT EXISTS stage_eval (
     finalized_content TEXT,
     status          VARCHAR(16) NOT NULL, -- DRAFT / FINALIZED
     created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+-- (训练双基线)阶段评估区分期初基线/期末:BASELINE(期初) / OUTCOME(期末,默认兼容存量)
+ALTER TABLE stage_eval ADD COLUMN IF NOT EXISTS phase VARCHAR(16) DEFAULT 'OUTCOME';
+-- (阶段二 打通评估-追踪)阶段评估关联的量表评估 id
+ALTER TABLE stage_eval ADD COLUMN IF NOT EXISTS assessment_id BIGINT;
+
+-- (LLM网关阶段一)模型注册表:模型清单从配置搬到可后台运维的表,运行时动态路由 + 热更。
+-- 密钥永不入库:api_key_ref 存别名,真实 key 走 env(SELLM_MODELKEY_<REF>)/密钥管理。
+CREATE TABLE IF NOT EXISTS model_registry (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    name            VARCHAR(128) NOT NULL,           -- 展示名,如 "通义千问-Max"
+    modality        VARCHAR(32)  NOT NULL,           -- TEXT|IMAGE|VIDEO|AUDIO|ASR|EMBEDDING|VISION
+    tier            VARCHAR(16)  NOT NULL,           -- FAST|STANDARD|POWERFUL
+    provider        VARCHAR(32)  NOT NULL,           -- openai-compatible|wanx|...(决定适配器)
+    base_url        VARCHAR(512),                    -- 出网地址(非密钥)
+    model_id        VARCHAR(128),                    -- 厂商模型标识,如 qwen-max / wanx-v1
+    api_key_ref     VARCHAR(128),                    -- 密钥别名,⚠️绝不存明文
+    enabled         BOOLEAN NOT NULL DEFAULT TRUE,
+    priority        INT NOT NULL DEFAULT 100,        -- 同(modality,tier)多候选排序,小优先
+    cost_per_1k     DECIMAL(10,4),                   -- 成本(便宜优先策略)
+    avg_latency_ms  INT,                             -- 观测延迟(快模型策略)
+    capability_json VARCHAR(2048),                   -- max_tokens/流式/视觉/分辨率等
+    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- (LLM网关 T3.3)模型调用统计:smart-layer 调用后上报,后台展示 + 反哺路由(fast 策略用 avg latency)。
+CREATE TABLE IF NOT EXISTS model_usage (
+    model_id          BIGINT PRIMARY KEY,           -- 关联 model_registry.id
+    calls             BIGINT NOT NULL DEFAULT 0,
+    successes         BIGINT NOT NULL DEFAULT 0,
+    total_latency_ms  BIGINT NOT NULL DEFAULT 0,
+    last_used_at      TIMESTAMP
 );

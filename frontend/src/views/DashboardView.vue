@@ -30,8 +30,8 @@ const router = useRouter()
 const modules = [
   { path: '/qa', icon: '🤖', title: '问答机器人', desc: '政策法规、专业知识问答,RAG 检索增强,业务意图智能引导', roles: ['SUPER_ADMIN', 'MANAGER', 'TEACHER', 'PARENT'] },
   { path: '/teaching', icon: '📚', title: '智能教学', desc: '据定稿 IEP 生成教案与课件草案,人工定稿', roles: ['SUPER_ADMIN', 'TEACHER'] },
-  { path: '/diagnosis', icon: '🩺', title: '智能评估', desc: '多模态诊断(文本/图片/视频/语音)→ IEP 干预计划 → 训练对比评估,聚焦特殊儿童康复', roles: ['SUPER_ADMIN', 'TEACHER'] },
-  { path: '/aids', icon: '🧩', title: '智能教具', desc: '按障碍类型推荐教具,文生教学素材(插图/绘本/音视频)', roles: ['SUPER_ADMIN', 'TEACHER'] },
+  { path: '/diagnosis', icon: '🩺', title: '智能评估', desc: '诊断评估(量表+文本/图片/视频/语音)→ IEP 干预计划 → 训练对比评估,聚焦特殊儿童康复', roles: ['SUPER_ADMIN', 'TEACHER'] },
+  { path: '/aids', icon: '🧩', title: '智能教具', desc: '按障碍类型推荐教具,教具生成(插图/绘本/音视频)', roles: ['SUPER_ADMIN', 'TEACHER'] },
   { path: '/research', icon: '🔬', title: '智能科研', desc: '课题申报书生成,量表信效度(Cronbach α)计算', roles: ['SUPER_ADMIN', 'TEACHER'] }
 ]
 

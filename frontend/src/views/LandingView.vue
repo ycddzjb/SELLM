@@ -31,8 +31,8 @@ const router = useRouter()
 const modules = [
   { icon: '🤖', title: '问答机器人', desc: '政策法规与专业知识问答,支持文档/图片分析', public: true, path: '/chat' },
   { icon: '📚', title: '智能教学', desc: '据 IEP 生成教案与课件草案', public: false },
-  { icon: '🩺', title: '智能评估', desc: '多模态诊断 → IEP 干预计划 → 训练对比评估', public: false },
-  { icon: '🧩', title: '智能教具', desc: '障碍类型教具推荐与文生素材', public: false },
+  { icon: '🩺', title: '智能评估', desc: '诊断评估 → IEP 干预计划 → 训练对比评估', public: false },
+  { icon: '🧩', title: '智能教具', desc: '障碍类型教具推荐与教具生成', public: false },
   { icon: '🔬', title: '智能科研', desc: '课题申报书与量表信效度计算', public: false }
 ]
 function enter(m) { router.push(m.public ? m.path : '/login') }

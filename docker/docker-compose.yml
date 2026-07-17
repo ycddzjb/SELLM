@@ -1,3 +1,15 @@
+# SELLM 平台编排 —— 本文件目前只编排「基础设施」(mysql/redis/nacos/rabbitmq/milvus/minio)。
+#
+# 业务服务(sellm-gateway 8888 / agent-assessment 8080 / agent-teaching 8081 /
+# agent-research 8082 / agent-aids 8083 / agent-qa 8084 + ai-smart-layer 8090)
+# 现阶段为手动 `java -jar` / `docker run` 部署,尚未容器化纳入本 compose。
+#
+# ⚠️ 安全红线(接缝A 信任 header 鉴权模式):**唯一对外入口是网关 8888**。评估服务及各 Agent
+# 在 gateway 鉴权模式下信任网关注入的 X-User-* header、不自验 JWT —— 谁能直连它们的端口,谁就能
+# 伪造身份(已由 2026-06-28 联调实证:直连 8080 带伪造 header 即 200)。因此**业务服务端口生产
+# 必须只对网关开放**(内网/安全组/容器内网),严禁公网或宿主直接发布。
+# 容器化纳入 compose 时的正确做法见文件末尾「业务服务编排模板(注释,待容器化启用)」。
+
 services:
   mysql:
     image: mysql:8.0
@@ -90,6 +102,46 @@ services:
       - "9001:9001"
     volumes:
       - minio_data:/data
+
+# ──────────────────────────────────────────────────────────────────────────
+# 业务服务编排模板(注释,待容器化启用)
+#
+# 容器化各 Java 服务后,把下面整段取消注释并补各模块 Dockerfile。要点:
+#   1. 只有 gateway 用 `ports:` 发布宿主端口(8888 唯一对外入口)。
+#   2. agent-assessment 及各 Agent **只用 `expose:`**(仅容器内网可达,不发布宿主端口)
+#      —— 这是接缝A 端口隔离红线在编排层的落地:绕过网关无法直连,杜绝 X-User-* 伪造。
+#   3. 业务服务与基础设施同处一个 compose 网络,经服务名 + Nacos 互访。
+#   4. 评估/各 Agent 设 SELLM_AUTH_SOURCE=gateway(信任网关 header);仅本机调试才用 jwt。
+#
+#   agent-assessment:
+#     build: ../backend
+#     container_name: sellm-agent-assessment
+#     environment:
+#       SPRING_PROFILES_ACTIVE: prod
+#       SELLM_AUTH_SOURCE: gateway            # 信任网关注入的 X-User-*,不自验 JWT
+#       SELLM_NACOS_ADDR: nacos:8848
+#       SELLM_AI_GATEWAY_MODE: smartlayer
+#       SELLM_SMARTLAYER_URL: http://ai-smart-layer:8090
+#       SELLM_JWT_SECRET: ${SELLM_JWT_SECRET}
+#     expose:
+#       - "8080"                              # ⚠️ 只 expose 给内网,绝不 ports 发布宿主
+#     depends_on: [nacos, mysql, redis]
+#
+#   sellm-gateway:
+#     build: ../sellm-gateway
+#     container_name: sellm-gateway
+#     environment:
+#       SPRING_PROFILES_ACTIVE: prod
+#       SELLM_NACOS_ADDR: nacos:8848
+#       SELLM_JWT_SECRET: ${SELLM_JWT_SECRET}  # 必须与各业务服务同密钥(验签后注入 header)
+#     ports:
+#       - "8888:8888"                          # 唯一对外入口
+#     depends_on: [nacos, redis]
+#
+#   # agent-teaching / agent-research / agent-aids / agent-qa 同 agent-assessment:
+#   #   build 各自模块,environment 同上(按需),**只 expose 不 ports**,depends_on [nacos, ...]。
+#   # ai-smart-layer(已有 Dockerfile):build ../ai-smart-layer,**只 expose "8090"**,不发布宿主。
+# ──────────────────────────────────────────────────────────────────────────
 
 volumes:
   mysql_data:
