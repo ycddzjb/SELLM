@@ -23,10 +23,14 @@ export const editContent = (id, content) => http.put(`/teaching/contents/${id}`,
 export const finalizeContent = (id) => http.post(`/teaching/contents/${id}/finalize`)
 export const deleteContent = (id) => http.delete(`/teaching/contents/${id}`)
 export const listContents = (type) => http.get('/teaching/contents', { params: { type } })
+// 超管:全平台某类型内容(教学档案超管视角)
+export const listAllContents = (type) => http.get('/teaching/contents/all', { params: { type } })
 
 // ── 两步生成(草稿不落库):提示词 → 正文;课件基于定稿教案 ──
 export const draftPrompt = (payload) => http.post('/teaching/contents/draft/prompt', payload, GEN)        // {contentType,title,requirement,options,subjectNames} → {content}
 export const draftContentGen = (payload) => http.post('/teaching/contents/draft/content', payload, GEN)   // {contentType,requirement(提示词),options,subjectNames} → {content}
 export const draftCourseware = (payload) => http.post('/teaching/contents/draft/courseware', payload, GEN) // {lessonId,subjectNames} → {content}
+// 功能2:上传初稿+修改意见→AI优化→直接落库 FINALIZED 归档 → {id,...}
+export const optimizeAndSave = (payload) => http.post('/teaching/contents/optimize', payload, GEN)         // {contentType,title,requirement(初稿),advice(修改意见),options,subjectNames}
 // 定稿落库(草稿态此前不入库):{contentType,title,options,content,sourceId?}
 export const finalizeNew = (payload) => http.post('/teaching/contents/finalize-new', payload)

@@ -51,7 +51,11 @@ public class AssetGenerationTask {
             String content;
             GeneratedContent generated;
             try {
-                AnonymizationResult anon = anonymizer.anonymize(a.getPrompt(), names, List.of());
+                // 主题内容 + 脚本描述合并后一起脱敏出网(subject 单独落库供列表展示)
+                String genText = (a.getSubject() == null || a.getSubject().isBlank())
+                    ? a.getPrompt()
+                    : "主题:" + a.getSubject() + "\n脚本描述:" + a.getPrompt();
+                AnonymizationResult anon = anonymizer.anonymize(genText, names, List.of());
                 generated = smartLayer.generate(a.getType(), anon.getAnonymizedText());
                 content = anonymizer.restore(generated.getText(), anon.getRestoreMap());
             } catch (AnonymizationException ae) {

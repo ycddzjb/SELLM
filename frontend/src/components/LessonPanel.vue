@@ -7,7 +7,8 @@
           <el-input v-model="form.title" placeholder="如:认识情绪——高兴与难过" />
         </el-form-item>
         <el-form-item label="特教类型">
-          <el-select v-model="form.specialEduType" filterable clearable placeholder="选择特教类型" style="width:260px">
+          <el-select v-model="form.specialEduType" filterable clearable placeholder="选择特教类型" style="width:260px"
+                     @change="onSpecialEduTypeChange">
             <el-option v-for="t in SPECIAL_EDU_TYPES" :key="t.label" :label="t.label" :value="t.label" />
           </el-select>
         </el-form-item>
@@ -17,8 +18,9 @@
           </el-select>
         </el-form-item>
         <el-form-item label="教学学科">
-          <el-select v-model="form.subject" filterable allow-create clearable placeholder="可选可输入" style="width:220px">
-            <el-option v-for="s in TEACHING_SUBJECTS" :key="s.code" :label="s.label" :value="s.label" />
+          <el-select v-model="form.subject" filterable allow-create clearable
+                     :placeholder="form.specialEduType ? '按特教类型推荐,可选可输入' : '可选可输入'" style="width:220px">
+            <el-option v-for="s in subjectOptions" :key="s" :label="s" :value="s" />
           </el-select>
         </el-form-item>
         <el-form-item label="课程安排">
@@ -46,6 +48,23 @@
         <el-button type="primary" :loading="genLoading" @click="onGenContent">生成{{ typeLabel }}</el-button>
       </el-form>
 
+      <!-- 功能2:上传本地初稿(txt/docx)+修改意见 → AI 优化润色排版 → 直接落库归档 -->
+      <el-divider>或:上传初稿,AI 优化</el-divider>
+      <el-upload :auto-upload="false" :show-file-list="true" :limit="1" accept=".txt,.docx"
+        :on-change="onPickFile" :on-exceed="onExceedFile">
+        <el-button>选择本地文件(.txt/.docx)</el-button>
+        <template #tip><span style="color:#999;font-size:12px;margin-left:8px">或直接在下方粘贴初稿</span></template>
+      </el-upload>
+      <el-input v-model="uploadTitle" :placeholder="`${typeLabel}标题(归档用)`" style="max-width:360px;margin-top:10px" />
+      <el-input v-model="uploadDraft" type="textarea" :rows="6" style="margin-top:10px"
+        :placeholder="`粘贴或上传你的${typeLabel}初稿`" />
+      <el-input v-model="advice" type="textarea" :rows="3" style="margin-top:10px"
+        placeholder="修改意见(可选):如『增加感统训练目标、精简导入环节、按SMART细化目标』" />
+      <div style="margin-top:10px">
+        <el-button type="primary" :loading="optLoading" @click="onOptimize">优化初稿并归档</el-button>
+        <span style="color:#999;font-size:12px;margin-left:8px">优化后直接定稿落库,可在「教学档案」查看/编辑</span>
+      </div>
+
       <!-- 草稿(可编辑,不可导出/不落库) -->
       <template v-if="draft !== null">
         <el-divider>{{ typeLabel }}草稿(可编辑;定稿保存后方可导出/归档)</el-divider>
@@ -65,6 +84,7 @@
           <el-button link type="primary" @click="openItem(row)">查看</el-button>
           <el-button link type="success" @click="exportItemWord(row)">导出 Word</el-button>
           <el-button v-if="type === 'LESSON'" link type="warning" :loading="cwBusyId === row.id" @click="onGenCourseware(row)">生成课件</el-button>
+          <el-button link type="danger" @click="onDelete(row)">{{ auth.isSuperAdmin ? '彻底删除' : '删除' }}</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -80,7 +100,7 @@
     </el-card>
 
     <p v-if="type === 'LESSON'" style="color:#999;font-size:12px;max-width:920px">
-      提示:点教案行的「生成课件」将直接生成 PPT 课件并归档到教学档案,可在那里下载。
+      提示:点教学方案行的「生成课件」将直接生成 PPT 课件并归档到教学档案,可在那里下载。
     </p>
   </div>
 </template>
@@ -88,25 +108,40 @@
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import { TEACHING_FIELDS, TEACHING_SUBJECTS, TEACHING_STAGES, TEACHING_SCENES, SPECIAL_EDU_TYPES } from '../api/teachingMeta'
-import { draftContentGen, draftCourseware, finalizeNew, listContents } from '../api/teaching'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { TEACHING_FIELDS, TEACHING_SUBJECTS, TEACHING_STAGES, TEACHING_SCENES, SPECIAL_EDU_TYPES, SUBJECT_BY_SPECIAL_EDU } from '../api/teachingMeta'
+import { draftContentGen, draftCourseware, finalizeNew, listContents, deleteContent, optimizeAndSave } from '../api/teaching'
+import mammoth from 'mammoth'
 import { exportWord } from '../utils/exporter'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
 const props = defineProps({ type: { type: String, required: true } })  // PLAN | LESSON
-const TYPE_LABELS = { PLAN: '训练方案', LESSON: '教案' }
+const TYPE_LABELS = { PLAN: '训练方案', LESSON: '教学方案' }
 const typeLabel = computed(() => TYPE_LABELS[props.type] || '内容')
 
 const form = reactive({
   title: '', specialEduType: '', stage: '', subject: '', schedule: '', field: '', scene: '',
   total: null, severe: null, moderate: null, mild: null, normal: null
 })
+// 教学学科候选:选了特教类型则取该类型适配学科,否则用通用学科全集(下拉 allow-create 仍可手输)
+const subjectOptions = computed(() => {
+  const mapped = SUBJECT_BY_SPECIAL_EDU[form.specialEduType]
+  return (mapped && mapped.length) ? mapped : TEACHING_SUBJECTS.map(s => s.label)
+})
+// 切换特教类型:若当前学科不在新类型的适配清单里则清空,避免残留不匹配学科
+function onSpecialEduTypeChange() {
+  const opts = subjectOptions.value
+  if (form.subject && !opts.includes(form.subject)) form.subject = ''
+}
+
 const draft = ref(null)        // 正文草稿(可编辑,不落库)
+const uploadDraft = ref('')    // 功能2:教师上传的初稿
+const uploadTitle = ref('')    // 优化教案标题(归档用)
+const advice = ref('')         // 修改意见
 const list = ref([])
 const item = ref(null)
-const genLoading = ref(false), finLoading = ref(false)
+const genLoading = ref(false), finLoading = ref(false), optLoading = ref(false)
 
 // 课件(仅 LESSON)
 // 课件(仅 LESSON):一键生成 PPT JSON 并直接归档(去草稿)
@@ -116,6 +151,21 @@ onMounted(loadList)
 
 async function loadList() {
   try { list.value = (await listContents(props.type)).filter(c => c.status === 'FINALIZED') } catch (e) {}
+}
+
+async function onDelete(row) {
+  const hard = auth.isSuperAdmin
+  const tip = hard ? `超管将从平台彻底删除「${row.title || typeLabel.value} #${row.id}」,不可恢复。确认?`
+                   : `确认删除「${row.title || typeLabel.value} #${row.id}」?`
+  try {
+    await ElMessageBox.confirm(tip, '删除确认', { type: 'warning' })
+  } catch (e) { return }   // 取消
+  try {
+    await deleteContent(row.id)
+    ElMessage.success('已删除')
+    if (item.value && item.value.id === row.id) item.value = null
+    loadList()
+  } catch (e) {}
 }
 
 function classComposition() {
@@ -175,6 +225,42 @@ async function onGenContent() {
     draft.value = props.type === 'LESSON' ? (basicInfoHeader() + body) : body
     ElMessage.success('已生成草稿,编辑后可定稿保存')
   } catch (e) {} finally { genLoading.value = false }
+}
+
+async function onPickFile(file) {
+  const raw = file.raw
+  if (!raw) return
+  const name = (raw.name || '').toLowerCase()
+  try {
+    if (name.endsWith('.txt')) {
+      uploadDraft.value = await raw.text()
+    } else if (name.endsWith('.docx')) {
+      const buf = await raw.arrayBuffer()
+      const { value } = await mammoth.extractRawText({ arrayBuffer: buf })
+      uploadDraft.value = value || ''
+    } else {
+      ElMessage.warning('仅支持 .txt / .docx')
+      return
+    }
+    if (!uploadTitle.value) uploadTitle.value = (raw.name || '').replace(/\.(txt|docx)$/i, '')
+    ElMessage.success('已读取初稿文本(仅提取文字,不含图表格式)')
+  } catch (e) { ElMessage.error('文件读取失败') }
+}
+function onExceedFile() { ElMessage.warning('一次仅上传一个文件,请先移除已选文件') }
+
+async function onOptimize() {
+  if (!uploadDraft.value.trim()) { ElMessage.warning('请上传或粘贴教案初稿'); return }
+  optLoading.value = true
+  try {
+    const r = await optimizeAndSave({
+      contentType: props.type, title: uploadTitle.value || '优化教案',
+      requirement: uploadDraft.value, advice: advice.value,
+      options: buildOptions(), subjectNames: []
+    })
+    ElMessage.success(`已优化并归档(#${r.id}),可在「教学档案」查看`)
+    uploadDraft.value = ''; advice.value = ''; uploadTitle.value = ''
+    loadList()
+  } catch (e) {} finally { optLoading.value = false }
 }
 
 async function onFinalize() {

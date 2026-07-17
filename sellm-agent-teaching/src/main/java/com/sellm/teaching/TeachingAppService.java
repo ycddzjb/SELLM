@@ -69,6 +69,37 @@ public class TeachingAppService {
         return new PlanResponse(p.getId(), p.getStatus(), p.getContent(), p.getAiDraft());
     }
 
+    /** 功能2:教师上传初稿 → 大模型优化 → 落 DRAFT。与 generatePlan 同构(脱敏硬阻断/失败兜底)。 */
+    public PlanResponse optimizePlan(Long userId, GeneratePlanRequest req) {
+        if (req.getDraftContent() == null || req.getDraftContent().isBlank())
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "教案初稿不能为空");
+        LessonPlan p = new LessonPlan();
+        p.setOwnerId(userId);
+        p.setChildId(req.getChildId());
+        p.setClassId(req.getClassId());
+        p.setScene(req.getScene());
+        p.setMode(req.getMode());
+        p.setDisorderType(req.getDisorderType());
+        p.setStatus("DRAFT");
+        planRepo.save(p);
+        String content;
+        try {
+            AnonymizationResult anon = anonymizer.anonymize(req.getDraftContent(),
+                safeNames(req.getSubjectNames()), List.of());
+            String aiText = smartLayer.generate("optimize_lesson", anon.getAnonymizedText(),
+                req.getDisorderType(), req.getScene(), req.getMode());
+            content = anonymizer.restore(aiText, anon.getRestoreMap());
+        } catch (AnonymizationException ae) {
+            throw new BusinessException(ErrorCode.ANONYMIZATION_FAILED, "脱敏校验未通过,已阻断出网");
+        } catch (SmartLayerException se) {
+            content = "AI 优化失败,可重试或手动撰写。";
+        }
+        p.setAiDraft(content);
+        p.setContent(content);
+        planRepo.update(p);
+        return new PlanResponse(p.getId(), p.getStatus(), p.getContent(), p.getAiDraft());
+    }
+
     public PlanResponse editPlan(Long userId, Long id, EditRequest req) {
         LessonPlan p = requireOwnedPlan(userId, id);
         if ("FINALIZED".equals(p.getStatus()))
@@ -94,6 +125,26 @@ public class TeachingAppService {
 
     public List<PlanResponse> listPlans(Long userId) {
         return planRepo.listByOwner(userId).stream()
+            .map(p -> new PlanResponse(p.getId(), p.getStatus(), p.getContent(), p.getAiDraft()))
+            .toList();
+    }
+
+    /** 老师删除自己的教案:软删(行级,仅本人)。 */
+    public void deletePlan(Long userId, Long id) {
+        requireOwnedPlan(userId, id);   // 不存在 404 / 非本人 403
+        planRepo.softDelete(id);
+    }
+
+    /** 超管硬删:全平台任一教案物理删除(不校验 owner)。调用方须已校验 role=SUPER_ADMIN。 */
+    public void hardDeletePlan(Long id) {
+        LessonPlan p = planRepo.findById(id);
+        if (p == null) throw new BusinessException(ErrorCode.NOT_FOUND, "教案不存在");
+        planRepo.hardDelete(id);
+    }
+
+    /** 超管:全平台未删教案列表。 */
+    public List<PlanResponse> listAllPlans() {
+        return planRepo.listAll().stream()
             .map(p -> new PlanResponse(p.getId(), p.getStatus(), p.getContent(), p.getAiDraft()))
             .toList();
     }

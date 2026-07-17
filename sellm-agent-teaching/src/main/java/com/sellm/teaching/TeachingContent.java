@@ -11,6 +11,7 @@ public class TeachingContent {
     private String content;
     private String status;        // DRAFT/FINALIZED
     private Long sourceId;        // 课件关联来源教案 id(可空)
+    private Integer deleted;      // 软删标记 0=正常 1=已软删(超管视图可见)
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -30,4 +31,6 @@ public class TeachingContent {
     public void setStatus(String status) { this.status = status; }
     public Long getSourceId() { return sourceId; }
     public void setSourceId(Long sourceId) { this.sourceId = sourceId; }
+    public Integer getDeleted() { return deleted; }
+    public void setDeleted(Integer deleted) { this.deleted = deleted; }
 }

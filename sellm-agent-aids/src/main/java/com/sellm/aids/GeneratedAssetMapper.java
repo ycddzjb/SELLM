@@ -10,4 +10,5 @@ public interface GeneratedAssetMapper {
     Map<String, Object> findById(Long id);
     List<Map<String, Object>> findByOwnerId(Long ownerId);
     void update(Map<String, Object> row);
+    void softDelete(Long id);
 }

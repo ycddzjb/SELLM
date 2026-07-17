@@ -47,6 +47,14 @@ public class TeachingContentController {
         return Result.ok(new DraftText(appService.genCoursewareDraft(userId, req.getLessonId(), req.getSubjectNames())));
     }
 
+    /** 功能2:上传教师初稿 + 修改意见 → AI 优化润色排版 → 直接落库 FINALIZED 归档。初稿经 requirement 传入。 */
+    @PostMapping("/optimize")
+    public Result<ContentResponse> optimize(@RequestHeader(value = "X-User-Id", required = false) Long userId,
+                                            @RequestBody GenerateContentRequest req) {
+        requireUser(userId);
+        return Result.ok(ContentResponse.of(appService.optimizeAndSave(userId, req)));
+    }
+
     /** 定稿保存:一次性落库 FINALIZED(草稿态此前不入库)。 */
     @PostMapping("/finalize-new")
     public Result<ContentResponse> finalizeNew(@RequestHeader(value = "X-User-Id", required = false) Long userId,
@@ -87,15 +95,36 @@ public class TeachingContentController {
         return Result.ok(appService.list(userId, type).stream().map(ContentResponse::of).toList());
     }
 
+    /** 超管:全平台某类型内容(非超管 403)。/all 与 /{id} 路径区分。 */
+    @GetMapping("/all")
+    public Result<List<ContentResponse>> listAll(@RequestHeader(value = "X-User-Id", required = false) Long userId,
+                                                  @RequestHeader(value = "X-User-Role", required = false) String role,
+                                                  @RequestParam("type") String type) {
+        requireUser(userId);
+        requireSuperAdmin(role);
+        return Result.ok(appService.listAll(type).stream().map(ContentResponse::of).toList());
+    }
+
+    /** 删除:超管(X-User-Role=SUPER_ADMIN)→全平台硬删;其他角色→软删自己的(行级)。 */
     @DeleteMapping("/{id}")
     public Result<Void> delete(@RequestHeader(value = "X-User-Id", required = false) Long userId,
+                               @RequestHeader(value = "X-User-Role", required = false) String role,
                                @PathVariable("id") Long id) {
         requireUser(userId);
-        appService.delete(userId, id);
+        if ("SUPER_ADMIN".equals(role)) {
+            appService.hardDelete(id);
+        } else {
+            appService.delete(userId, id);
+        }
         return Result.ok(null);
     }
 
     private void requireUser(Long userId) {
         if (userId == null) throw new UnauthorizedException("缺少 X-User-Id");
+    }
+
+    private void requireSuperAdmin(String role) {
+        if (!"SUPER_ADMIN".equals(role))
+            throw new com.sellm.common.BusinessException(com.sellm.common.ErrorCode.ACCESS_DENIED, "仅超级管理员可访问");
     }
 }

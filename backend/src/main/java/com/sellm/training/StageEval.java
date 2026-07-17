@@ -10,11 +10,18 @@ public class StageEval {
     private String draft;           // AI 叙述草案
     private String finalizedContent;
     private String status;          // DRAFT / FINALIZED
+    private String phase;           // BASELINE(期初基线) / OUTCOME(期末,默认)
+    private Long assessmentId;      // 阶段二:本次阶段评估关联的量表评估 id(可空)
 
     public StageEval() {}
 
     public StageEval(Long id, Long cycleId, Long childId, String scoresSummary, String deltaSummary,
                      String draft, String finalizedContent, String status) {
+        this(id, cycleId, childId, scoresSummary, deltaSummary, draft, finalizedContent, status, "OUTCOME");
+    }
+
+    public StageEval(Long id, Long cycleId, Long childId, String scoresSummary, String deltaSummary,
+                     String draft, String finalizedContent, String status, String phase) {
         this.id = id;
         this.cycleId = cycleId;
         this.childId = childId;
@@ -23,7 +30,13 @@ public class StageEval {
         this.draft = draft;
         this.finalizedContent = finalizedContent;
         this.status = status;
+        this.phase = phase;
     }
+
+    public String getPhase() { return phase; }
+    public void setPhase(String phase) { this.phase = phase; }
+    public Long getAssessmentId() { return assessmentId; }
+    public void setAssessmentId(Long assessmentId) { this.assessmentId = assessmentId; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

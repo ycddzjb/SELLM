@@ -31,4 +31,14 @@
         UPDATE lesson_plan SET content = #{content}, ai_draft = #{aiDraft}, status = #{status},
             updated_at = CURRENT_TIMESTAMP WHERE id = #{id}
     </update>
+    <update id="softDelete" parameterType="long">
+        UPDATE lesson_plan SET deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE id = #{id}
+    </update>
+    <delete id="hardDelete" parameterType="long">
+        DELETE FROM lesson_plan WHERE id = #{id}
+    </delete>
+    <select id="findAll" resultMap="planMap">
+        SELECT id, owner_id, child_id, class_id, source_iep_id, scene, mode, disorder_type, ai_draft, content, status
+        FROM lesson_plan WHERE deleted = 0 ORDER BY id DESC
+    </select>
 </mapper>

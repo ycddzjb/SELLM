@@ -29,6 +29,8 @@ public class TeachingAidRepository {
         a.setDisorderTypes(parseTypes((String) row.get("disorderTypes")));
         a.setCategory((String) row.get("category"));
         a.setUsageGuide((String) row.get("usageGuide"));
+        a.setScenario((String) row.get("scenario"));
+        a.setCostLevel((String) row.get("costLevel"));
         return a;
     }
 

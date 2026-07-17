@@ -74,11 +74,20 @@ public class TrainingCycleController {
 
     // ── 阶段评估 ──
 
-    /** 生成阶段评估(汇总本周期得分 → 对比上一周期 → 量化 delta + AI 叙述)。 */
+    /** 生成期末阶段评估。baselineMode:训练前基线来源 OWN_BASELINE(期初重新评估)/PREV_OUTCOME(延续上周期训练后基线)/空=自动。 */
     @PostMapping("/{id}/stage-eval")
-    public Result<com.sellm.training.dto.StageEvalResponse> generateStageEval(@PathVariable Long id) {
+    public Result<com.sellm.training.dto.StageEvalResponse> generateStageEval(
+            @PathVariable Long id,
+            @RequestParam(value = "baselineMode", required = false) String baselineMode) {
         return Result.ok(com.sellm.training.dto.StageEvalResponse.of(
-            appService.generateStageEval(id, List.of())));
+            appService.generateStageEval(id, List.of(), baselineMode)));
+    }
+
+    /** 生成期初基线评估(周期开始时的训练前起点,phase=BASELINE,无 delta)。 */
+    @PostMapping("/{id}/baseline-eval")
+    public Result<com.sellm.training.dto.StageEvalResponse> generateBaselineEval(@PathVariable Long id) {
+        return Result.ok(com.sellm.training.dto.StageEvalResponse.of(
+            appService.generateBaselineEval(id, List.of())));
     }
 
     @PutMapping("/stage-evals/{evalId}")
@@ -105,6 +114,16 @@ public class TrainingCycleController {
     public Result<List<com.sellm.training.dto.StageEvalResponse>> compare(@RequestParam Long childId) {
         return Result.ok(appService.compareByChild(childId).stream()
             .map(com.sellm.training.dto.StageEvalResponse::of).toList());
+    }
+
+    /** 整体纵向对比报告(需求③-A):建档初始基线 vs 最后一次训练后基线,AI 生成整体进步分析。 */
+    @GetMapping("/longitudinal")
+    public Result<Map<String, Object>> longitudinal(@RequestParam Long childId) {
+        String report = appService.longitudinalReport(childId);
+        Map<String, Object> out = new java.util.HashMap<>();
+        out.put("childId", childId);
+        out.put("report", report);
+        return Result.ok(out);
     }
 
     /** 据本周期阶段评估的适配性建议,生成优化后的新版 IEP 草案(关联本周期)。 */

@@ -29,6 +29,16 @@ public class LessonPlanRepository {
         return out;
     }
 
+    /** 超管:全平台未删教案。 */
+    public List<LessonPlan> listAll() {
+        List<LessonPlan> out = new ArrayList<>();
+        for (Map<String, Object> row : mapper.findAll()) out.add(fromRow(row));
+        return out;
+    }
+
+    public void softDelete(Long id) { mapper.softDelete(id); }
+    public void hardDelete(Long id) { mapper.hardDelete(id); }
+
     public void update(LessonPlan p) {
         Map<String, Object> row = new HashMap<>();
         row.put("id", p.getId());

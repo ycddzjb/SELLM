@@ -31,9 +31,22 @@ public class TeachingContentRepository {
         return row == null ? null : fromRow(row);
     }
 
+    /** 不过滤 deleted:供超管硬删已软删档案。 */
+    public TeachingContent findByIdAny(Long id) {
+        Map<String, Object> row = mapper.findByIdAny(id);
+        return row == null ? null : fromRow(row);
+    }
+
     public List<TeachingContent> listByOwnerAndType(Long ownerId, String contentType) {
         List<TeachingContent> out = new ArrayList<>();
         for (Map<String, Object> row : mapper.findByOwnerAndType(ownerId, contentType)) out.add(fromRow(row));
+        return out;
+    }
+
+    /** 超管:全平台某类型未删内容。 */
+    public List<TeachingContent> listAllByType(String contentType) {
+        List<TeachingContent> out = new ArrayList<>();
+        for (Map<String, Object> row : mapper.findAllByType(contentType)) out.add(fromRow(row));
         return out;
     }
 
@@ -51,6 +64,10 @@ public class TeachingContentRepository {
         mapper.softDelete(id);
     }
 
+    public void hardDelete(Long id) {
+        mapper.hardDelete(id);
+    }
+
     private TeachingContent fromRow(Map<String, Object> row) {
         TeachingContent c = new TeachingContent();
         c.setId(((Number) row.get("id")).longValue());
@@ -62,6 +79,7 @@ public class TeachingContentRepository {
         c.setContent((String) row.get("content"));
         c.setStatus((String) row.get("status"));
         if (row.get("sourceId") != null) c.setSourceId(((Number) row.get("sourceId")).longValue());
+        c.setDeleted(row.get("deleted") == null ? 0 : ((Number) row.get("deleted")).intValue());
         return c;
     }
 }

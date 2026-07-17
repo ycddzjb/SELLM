@@ -133,7 +133,7 @@ import { generateContent, editContent as apiEdit, finalizeContent, listContents 
 import { exportWord, exportPpt, exportMarkdown } from '../utils/exporter'
 
 const props = defineProps({ type: { type: String, required: true } })
-const TYPE_LABELS = { PLAN: '训练方案', LESSON: '教案', COURSEWARE: '课件', EXERCISE: '习题' }
+const TYPE_LABELS = { PLAN: '训练方案', LESSON: '教学方案', COURSEWARE: '课件', EXERCISE: '课后练习' }
 const typeLabel = computed(() => TYPE_LABELS[props.type] || '内容')
 
 const form = reactive({

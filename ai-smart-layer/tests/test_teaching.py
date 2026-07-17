@@ -11,7 +11,18 @@ async def test_invoke_lesson_plan():
         "disorderType": "ASD", "scene": "SCHOOL", "mode": "ONE_ON_ONE",
     })
     assert "content" in out and isinstance(out["content"], str) and out["content"]
-    assert out.get("mock") is True
+    assert out.get("model") == "mock"   # 无注册表→回退mock
+
+
+@pytest.mark.asyncio
+async def test_invoke_optimize_lesson():
+    # 功能2:教师初稿优化(初稿经 iepContent 字段承载)
+    out = await invoke_teaching({
+        "task": "optimize_lesson", "iepContent": "我的教案初稿:先点名再做手指操",
+        "disorderType": "ASD", "scene": "SCHOOL", "mode": "ONE_ON_ONE",
+    })
+    assert "content" in out and isinstance(out["content"], str) and out["content"]
+    assert out.get("model") == "mock"
 
 
 @pytest.mark.asyncio
@@ -42,3 +53,42 @@ async def test_python_no_restore():
         "disorderType": "ASD", "scene": "SCHOOL", "mode": "ONE_ON_ONE",
     })
     assert isinstance(out["content"], str)  # 结构合规;无 restore 逻辑
+
+
+@pytest.mark.asyncio
+async def test_invoke_training_plan_new_options():
+    # 训练方案(微技能密集干预):新表单 options + requirement,走新分支 task=plan
+    out = await invoke_teaching({
+        "task": "plan",
+        "requirement": "训练主题:主动用手指指认目标物",
+        "options": {
+            "disorderTypes": ["孤独症"], "disorderLevels": ["需支持(一级)"],
+            "stage": "学前", "trainingScene": "个训室(一对一)",
+            "trainingCycle": "月份", "trainingCount": 20,
+            "dimensions": ["社会交往", "语言与沟通"]
+        }
+    })
+    assert "content" in out and isinstance(out["content"], str) and out["content"]
+    assert out.get("model") == "mock"
+
+
+@pytest.mark.asyncio
+async def test_training_plan_optimize_mode():
+    # 训练方案初稿优化(mode=optimize)
+    out = await invoke_teaching({
+        "task": "plan", "mode": "optimize",
+        "requirement": "初稿:每次训练做10个回合", "advice": "提高试次密度,加数据记录表",
+        "options": {"disorderTypes": ["孤独症"]}
+    })
+    assert out["content"] and out.get("model") == "mock"
+
+
+@pytest.mark.asyncio
+async def test_plan_education_vs_training_split():
+    # 学期→IEP教育计划(宏观);月份→IEP训练计划(专项)
+    edu = await invoke_teaching({"task": "plan", "requirement": "综合发展",
+        "options": {"trainingCycle": "学期", "disorderTypes": ["孤独症"]}})
+    tr = await invoke_teaching({"task": "plan", "requirement": "构音训练",
+        "options": {"trainingCycle": "月份", "disorderTypes": ["孤独症"]}})
+    assert edu["content"] and tr["content"]
+    assert edu.get("model") == "mock" and tr.get("model") == "mock"

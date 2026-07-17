@@ -15,6 +15,7 @@ public class GeneratedAssetRepository {
         Map<String, Object> row = new HashMap<>();
         row.put("ownerId", a.getOwnerId());
         row.put("type", a.getType());
+        row.put("subject", a.getSubject());
         row.put("prompt", a.getPrompt());
         row.put("storageKey", a.getStorageKey());
         row.put("taskId", a.getTaskId());
@@ -36,6 +37,10 @@ public class GeneratedAssetRepository {
         return out;
     }
 
+    public void softDelete(Long id) {
+        mapper.softDelete(id);
+    }
+
     public void update(GeneratedAsset a) {
         Map<String, Object> row = new HashMap<>();
         row.put("id", a.getId());
@@ -51,6 +56,7 @@ public class GeneratedAssetRepository {
         a.setId(((Number) row.get("id")).longValue());
         a.setOwnerId(((Number) row.get("ownerId")).longValue());
         a.setType((String) row.get("type"));
+        a.setSubject((String) row.get("subject"));
         a.setPrompt((String) row.get("prompt"));
         a.setStorageKey((String) row.get("storageKey"));
         a.setTaskId((String) row.get("taskId"));

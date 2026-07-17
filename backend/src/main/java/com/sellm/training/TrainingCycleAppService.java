@@ -32,6 +32,7 @@ public class TrainingCycleAppService {
     private final com.sellm.iep.IepService iepService;
     private final com.sellm.iep.IepRecordRepository iepRecordRepository;
     private final com.sellm.diagnosis.DiagnosisRepository diagnosisRepository;
+    private final com.sellm.assessment.AssessmentRepository assessmentRepository;
     private final ObjectStorage objectStorage;
     private final Anonymizer anonymizer;
     private final CurrentUser currentUser;
@@ -44,6 +45,7 @@ public class TrainingCycleAppService {
                                    com.sellm.iep.IepService iepService,
                                    com.sellm.iep.IepRecordRepository iepRecordRepository,
                                    com.sellm.diagnosis.DiagnosisRepository diagnosisRepository,
+                                   com.sellm.assessment.AssessmentRepository assessmentRepository,
                                    ObjectStorage objectStorage, Anonymizer anonymizer,
                                    CurrentUser currentUser, AccessGuard accessGuard) {
         this.cycleRepo = cycleRepo;
@@ -56,6 +58,7 @@ public class TrainingCycleAppService {
         this.iepService = iepService;
         this.iepRecordRepository = iepRecordRepository;
         this.diagnosisRepository = diagnosisRepository;
+        this.assessmentRepository = assessmentRepository;
         this.objectStorage = objectStorage;
         this.anonymizer = anonymizer;
         this.currentUser = currentUser;
@@ -120,9 +123,22 @@ public class TrainingCycleAppService {
     }
 
     /**
-     * 生成阶段评估:汇总本周期训练得分 → 对比上一周期(seq-1)→ 量化 delta + AI 叙述,落 DRAFT。
+     * 生成期末阶段评估(phase=OUTCOME):对比"训练前基线"→ delta + AI 叙述,落 DRAFT。
+     * baselineMode:训练前基线来源 —— OWN_BASELINE(本周期期初重新评估) / PREV_OUTCOME(延续上一周期训练后基线,连续IEP训练);
+     * null/AUTO 时自动:有本周期期初用之,否则回退上周期期末(向后兼容)。
      */
-    public StageEval generateStageEval(Long cycleId, List<String> subjectNames) {
+    public StageEval generateStageEval(Long cycleId, List<String> subjectNames, String baselineMode) {
+        return generateEval(cycleId, "OUTCOME", subjectNames, baselineMode);
+    }
+
+    /**
+     * 生成期初基线评估(phase=BASELINE):汇总本周期开始时录入的基线训练得分,作为本周期训练前起点。无 delta(起点)。
+     */
+    public StageEval generateBaselineEval(Long cycleId, List<String> subjectNames) {
+        return generateEval(cycleId, "BASELINE", subjectNames, null);
+    }
+
+    private StageEval generateEval(Long cycleId, String phase, List<String> subjectNames, String baselineMode) {
         TrainingCycle c = requireOwnedCycle(cycleId);
         Child child = requireChild(c.getChildId());
         String schoolName = organizationRepository.nameOf(child.getOrgId());
@@ -139,16 +155,41 @@ public class TrainingCycleAppService {
         }
         String curSummary = stageEvalService.summarizeScores(scoreJsons);
 
-        // 上一周期(seq-1)的得分汇总
-        String prevSummary = null;
-        if (c.getSeq() > 1) {
-            TrainingCycle prevCycle = cycleRepo.findByChildAndSeq(c.getChildId(), c.getSeq() - 1);
-            if (prevCycle != null) {
-                StageEval prevEval = stageEvalRepo.findByCycle(prevCycle.getId());
-                if (prevEval != null) prevSummary = prevEval.getScoresSummary();
+        // delta 基准:BASELINE(期初)是起点无 delta;OUTCOME(期末)按 baselineMode 选训练前基线。
+        String delta;
+        if ("BASELINE".equals(phase)) {
+            delta = stageEvalService.computeDelta(curSummary, null);
+        } else {
+            String prevSummary = null;
+            StageEval ownBaseline = stageEvalRepo.findByCycleAndPhase(cycleId, "BASELINE");
+            StageEval prevOutcome = null;
+            if (c.getSeq() > 1) {
+                TrainingCycle prevCycle = cycleRepo.findByChildAndSeq(c.getChildId(), c.getSeq() - 1);
+                if (prevCycle != null) {
+                    prevOutcome = stageEvalRepo.findByCycleAndPhase(prevCycle.getId(), "OUTCOME");
+                    if (prevOutcome == null) prevOutcome = stageEvalRepo.findByCycle(prevCycle.getId());
+                }
             }
+            String mode = baselineMode == null ? "AUTO" : baselineMode;
+            if ("OWN_BASELINE".equals(mode)) {
+                // 期初重新评估:必须已生成本周期期初基线
+                if (ownBaseline == null) {
+                    throw new BusinessException(ErrorCode.INVALID_INPUT, "请先生成本周期「期初基线评估」,再按期初对比生成期末");
+                }
+                prevSummary = ownBaseline.getScoresSummary();
+            } else if ("PREV_OUTCOME".equals(mode)) {
+                // 延续上一周期训练后基线(连续 IEP 训练)
+                if (prevOutcome == null) {
+                    throw new BusinessException(ErrorCode.INVALID_INPUT, "无上一周期训练后基线可延续(首个周期请用期初基线对比)");
+                }
+                prevSummary = prevOutcome.getScoresSummary();
+            } else {
+                // AUTO(兼容):有本周期期初用之,否则回退上周期期末
+                if (ownBaseline != null) prevSummary = ownBaseline.getScoresSummary();
+                else if (prevOutcome != null) prevSummary = prevOutcome.getScoresSummary();
+            }
+            delta = stageEvalService.computeDelta(curSummary, prevSummary);
         }
-        String delta = stageEvalService.computeDelta(curSummary, prevSummary);
 
         String draft;
         try {
@@ -157,8 +198,14 @@ public class TrainingCycleAppService {
         } catch (AnonymizationException ae) {
             throw new BusinessException(ErrorCode.ANONYMIZATION_FAILED, "脱敏校验未通过,已阻断出网");
         }
-        return stageEvalRepo.save(new StageEval(null, cycleId, c.getChildId(),
-            curSummary, delta, draft, null, "DRAFT"));
+        StageEval eval = new StageEval(null, cycleId, c.getChildId(),
+            curSummary, delta, draft, null, "DRAFT", phase);
+        // 关联该儿童此刻最近的量表评估(打通评估-追踪;无评估则留空)
+        List<com.sellm.assessment.Assessment> as = assessmentRepository.listByChild(c.getChildId());
+        if (as != null && !as.isEmpty()) {
+            eval.setAssessmentId(as.get(0).getId());   // listByChild 按 id DESC,最近在前
+        }
+        return stageEvalRepo.save(eval);
     }
 
     public StageEval editStageEval(Long evalId, String draft) {
@@ -193,7 +240,8 @@ public class TrainingCycleAppService {
         accessGuard.checkChildAccess(currentUser.require(), child);
         List<StageEval> out = new java.util.ArrayList<>();
         for (TrainingCycle c : cycleRepo.listByChild(childId)) {
-            StageEval e = stageEvalRepo.findByCycle(c.getId());
+            StageEval e = stageEvalRepo.findByCycleAndPhase(c.getId(), "OUTCOME");
+            if (e == null) e = stageEvalRepo.findByCycle(c.getId());   // 兼容存量(无 phase)
             if (e != null) out.add(e);
         }
         return out;
@@ -234,6 +282,37 @@ public class TrainingCycleAppService {
         rec = iepRecordRepository.save(rec);
         cycleRepo.updateIepId(cycleId, rec.getId());   // 新 IEP 回挂周期
         return rec;
+    }
+
+    /**
+     * 整体纵向对比报告(需求③-A,手动触发):建档初始基线 vs 最后一次训练后基线(最末 OUTCOME),AI 对比分析整体进步。
+     */
+    public String longitudinalReport(Long childId) {
+        Child child = childRepository.findById(childId);
+        if (child == null) throw new BusinessException(ErrorCode.INVALID_INPUT, "儿童档案不存在");
+        accessGuard.checkChildAccess(currentUser.require(), child);
+        String schoolName = organizationRepository.nameOf(child.getOrgId());
+
+        String initialBaseline = child.getBaselineSummary();
+        if (initialBaseline == null || initialBaseline.isBlank()) {
+            initialBaseline = "(建档时未记录初始基线)";
+        }
+        StageEval lastOutcome = stageEvalRepo.findLatestByChildAndPhase(childId, "OUTCOME");
+        if (lastOutcome == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "尚无训练后评估,无法生成纵向对比报告");
+        }
+        String lastBaseline = lastOutcome.getFinalizedContent() != null
+            ? lastOutcome.getFinalizedContent() : lastOutcome.getDraft();
+
+        String digest = "【建档初始基线】\n" + initialBaseline
+            + "\n\n【最后一次训练后基线/评估】\n" + (lastBaseline == null ? "" : lastBaseline);
+        String deltaNote = "对比建档初始基线与最后一次训练后基线,分析整体进步、达标情况与后续训练建议。";
+        try {
+            return stageEvalService.generateNarrative(
+                child.getName() == null ? "该儿童" : child.getName(), schoolName, deltaNote, digest);
+        } catch (AnonymizationException ae) {
+            throw new BusinessException(ErrorCode.ANONYMIZATION_FAILED, "脱敏校验未通过,已阻断出网");
+        }
     }
 
     private StageEval requireOwnedEval(Long evalId) {

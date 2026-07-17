@@ -13,6 +13,7 @@ public class GenerateContentRequest {
     private String content;                // 定稿落库正文(草稿不落库,定稿才传)
     private Long sourceId;                 // 课件定稿关联的来源教案 id
     private Long lessonId;                 // 生成课件草稿时选定的教案 id
+    private String advice;                 // 功能2:教师对初稿的修改意见(优化时附加给大模型)
 
     public String getContentType() { return contentType; }
     public void setContentType(String contentType) { this.contentType = contentType; }
@@ -30,4 +31,6 @@ public class GenerateContentRequest {
     public void setSourceId(Long sourceId) { this.sourceId = sourceId; }
     public Long getLessonId() { return lessonId; }
     public void setLessonId(Long lessonId) { this.lessonId = lessonId; }
+    public String getAdvice() { return advice; }
+    public void setAdvice(String advice) { this.advice = advice; }
 }

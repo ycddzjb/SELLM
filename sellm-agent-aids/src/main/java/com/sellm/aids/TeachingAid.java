@@ -9,6 +9,8 @@ public class TeachingAid {
     private List<String> disorderTypes;
     private String category;
     private String usageGuide;
+    private String scenario;   // 适用场景(自由文本)
+    private String costLevel;  // 成本情况 LOW/MEDIUM/HIGH
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -20,4 +22,8 @@ public class TeachingAid {
     public void setCategory(String category) { this.category = category; }
     public String getUsageGuide() { return usageGuide; }
     public void setUsageGuide(String usageGuide) { this.usageGuide = usageGuide; }
+    public String getScenario() { return scenario; }
+    public void setScenario(String scenario) { this.scenario = scenario; }
+    public String getCostLevel() { return costLevel; }
+    public void setCostLevel(String costLevel) { this.costLevel = costLevel; }
 }

@@ -3,7 +3,9 @@
   (残障类型多选/学段/学科/领域/场景/形式/题型等)。
 训练(旧IEP,保留兜底):task=lesson_plan/courseware,基于 IEP/教案。
 mock LLM 默认不外联;Python 只见脱敏文本,不还原。"""
-from app.adapters.llm import get_llm
+from app.adapters.llm import get_llm_for
+from app.routing.model_router import get_router
+from app.routing.model_registry_client import invoke_and_report
 
 _DISORDER = {
     "ASD": "孤独症", "DEVELOPMENTAL_DELAY": "发育迟缓", "INTELLECTUAL": "智力障碍",
@@ -57,10 +59,52 @@ def _teaching_prompt(task: str, requirement: str, opts: dict) -> str:
     ctx = (f"特教类型:{set_};教学学段:{stage};教学学科:{subject};课程安排:{sched};"
            f"教学领域:{field};教学场景:{scene};班级构成:{klass}。")
     if task == "plan":
-        return (f"你是特殊教育训练方案专家。请面向「{who}」生成一份个别化训练方案。{ctx}要求:{requirement}\n"
-                f"{_LAYERED_SKELETON}"
-                f"请按【学情分析】【训练目标(分层)】【训练内容】【训练步骤(分步,分层)】【训练频次】【评估方式(分层)】结构输出。\n"
+        disorders = "、".join(opts.get("disorderTypes") or []) or "特殊儿童"
+        levels = "、".join(opts.get("disorderLevels") or []) or ""
+        dims = "、".join(opts.get("dimensions") or []) or ""
+        t_scene = opts.get("trainingScene", "")
+        t_cycle = opts.get("trainingCycle", "")
+        t_count = opts.get("trainingCount", "")
+        baseline = opts.get("baseline", "")
+        t_ctx = (f"残障类型:{disorders};残障等级:{levels};学生学段:{stage};场景:{t_scene};"
+                 f"周期:{t_cycle};本周期训练周次数:{t_count};维度:{dims};"
+                 f"基线数据:{baseline or '(未填,请据主题给出合理基线观察建议)'}。")
+        # 按周期粒度分流:学年/学期→IEP教育计划(宏观蓝图);季度/月份→IEP训练计划(专项密集干预)
+        if t_cycle in ("学年", "学期"):
+            return (
+                f"你是特殊教育个别化教育计划(IEP)专家(特教教师视角)。请为【单个学生】设计一份"
+                f"IEP 教育计划——「教什么、学什么」的整体教育宏观蓝图。{t_ctx}主题/方向:{requirement}\n"
+                f"【定位】面向学业、生活、社交、沟通、运动等综合领域的整体教育规划,周期以学期/学年为单位,"
+                f"由特教教师主导;强调领域均衡、长期发展目标与教育资源安排,不是专项康复脚本。\n"
+                f"【必须包含以下板块,按序输出】\n"
+                f"一、【学生整体发展现状】:各领域(学业/生活/社交/沟通/运动等)当前水平与优势需求。\n"
+                f"二、【教育总目标】:学年/学期的长期总目标(方向性、可评估)。\n"
+                f"三、【各领域学期目标】:逐领域(学业/生活/社交/沟通/运动等)列可评估的学期目标。\n"
+                f"四、【教学策略】:达成各领域目标的教学方法、分层支持与差异化策略。\n"
+                f"五、【教育安排与资源支撑】:课程/课时安排、支持性服务、家校协作、环境调整与资源保障。\n"
+                f"六、【评估与调整机制】:阶段性评估方式、目标达成检核与调整节奏。\n"
                 f"{_FORMAT_RULE}")
+        return (
+            f"你是特殊教育个别化训练计划专家(康复师/治疗师视角),精通密集行为干预/ABA。"
+            f"请为【单个学生】设计一份 IEP 训练计划——「补哪项、练哪项」的专项康复脚本。{t_ctx}训练主题:{requirement}\n"
+            f"【定位】针对某一具体技能缺陷(如构音、运动、感统、行为)做高频、数据驱动的密集干预,"
+            f"周期以周/月为单位,由康复师/治疗师主导。\n"
+            f"【核心理念(务必贯彻)】面向单个学生的微技能密集干预;把主题拆为可计数最小行为单元;"
+            f"高频回合试次(SD-反应-后果);逐次数据记录;行为塑造(塑造/链锁/提示渐褪/强化);"
+            f"剔除情感态度、拓展延伸类目标,只保留可观测可测量的行为目标。\n"
+            f"【必须包含以下板块,按序输出】\n"
+            f"一、【基本情况】:训练对象基本情况、训练周期(共几周/每周几次/每次多少分钟)、主导人员。\n"
+            f"二、【评估基线】:训练前基线数据(双轨迹线起点,结合上方基线数据)。\n"
+            f"三、【双轨训练目标】:两条轨道各给目标内容与可量化评估标准(如连续3次≥80%)。\n"
+            f"四、【核心概念与任务分解】:目标微技能拆解为可计数最小行为单元、每周任务分解。\n"
+            f"五、【提示层级】:提示类型与由多到少的渐褪梯度。\n"
+            f"六、【强化方案】:强化物、强化程式与频率。\n"
+            f"七、【每次训练详细流程】:单次训练的回合试次设计(SD-反应-后果)、试次数与流程步骤。\n"
+            f"八、【逐次数据记录表】:每试次可勾记的数据表(正确/提示/错误)设计。\n"
+            f"九、【评估追踪】:进度监测与达标判定方式。\n"
+            f"十、【调整计划】:据数据的下阶段调整建议。\n"
+            f"十一、【泛化设计】:跨场景/人物/材料的泛化安排。\n"
+            f"{_FORMAT_RULE}")
     if task == "lesson":
         return (f"你是特殊教育备课专家。请面向「{who}」生成一份完整的分层教学教案。{ctx}要求:{requirement}\n"
                 f"{_LAYERED_SKELETON}"
@@ -86,12 +130,24 @@ def _teaching_prompt(task: str, requirement: str, opts: dict) -> str:
 
 def _prompt_designer(task: str, requirement: str, opts: dict) -> str:
     """AIGC 出"提示词":据所选背景信息汇总,产一段高质量提示词(供教师编辑后再生成正文)。"""
+    if task == "plan":
+        # 训练方案:微技能密集干预理念(不用分层教学骨架)
+        disorders = "、".join(opts.get("disorderTypes") or []) or "特殊儿童"
+        levels = "、".join(opts.get("disorderLevels") or []) or ""
+        dims = "、".join(opts.get("dimensions") or []) or ""
+        ctx = (f"残障类型:{disorders};残障等级:{levels};学生学段:{opts.get('stage','')};"
+               f"训练场景:{opts.get('trainingScene','')};训练周期:{opts.get('trainingCycle','')};"
+               f"训练次数:{opts.get('trainingCount','')};训练维度:{dims}。")
+        return (f"你是特殊教育个别化训练提示词工程师。请基于以下背景,为生成「面向单个学生的微技能密集干预训练方案」"
+                f"撰写一段结构清晰的中文提示词(prompt)。{ctx}训练主题:{requirement}\n"
+                f"提示词须体现:微技能分解、高频回合试次(SD-反应-后果)、逐试次数据记录、行为塑造(提示渐褪/强化),"
+                f"剔除情感/拓展目标,只保留可观测可测量的行为目标。请只输出可直接使用的提示词正文。")
     ctx = (f"特教类型:{opts.get('specialEduType','')};教学学段:{opts.get('stage','')};"
            f"教学学科:{opts.get('subject','')};课程安排:{opts.get('schedule','')};"
            f"教学领域:{opts.get('field','')};教学场景:{opts.get('scene','')};"
            f"班级构成:{opts.get('classComposition','')}。")
-    kind = {"plan": "训练方案", "lesson": "教案", "courseware": "课件"}.get(task, "教学内容")
-    extra = _LAYERED_SKELETON if task in ("plan", "lesson") else ""
+    kind = {"lesson": "教案", "courseware": "课件"}.get(task, "教学内容")
+    extra = _LAYERED_SKELETON if task == "lesson" else ""
     return (f"你是特殊教育教学提示词工程师。请基于以下背景信息,为生成「{kind}」撰写一段结构清晰、"
             f"要素完整的中文提示词(prompt),供后续直接喂给大模型生成正文。{ctx}背景:{requirement}\n"
             f"{extra}"
@@ -126,32 +182,53 @@ def _courseware_from_lesson(lesson_content: str, opts: dict) -> str:
 
 async def invoke_teaching(payload: dict) -> dict:
     task = payload.get("task", "lesson_plan")
-    llm = get_llm()
+    # 路由:教学类→TEXT/STANDARD,选不到回退 mock
+    picked = await get_router().route(task_type="teaching", modality="TEXT")
+    llm = get_llm_for(picked)
+    _model = (picked or {}).get("name", "mock")
 
     # 课件:基于已定稿教案正文生成(无状态草稿)
     if task == "courseware_from_lesson":
         opts = payload.get("options") or {}
         prompt = _courseware_from_lesson(payload.get("lessonContent", ""), opts)
-        content = await llm.generate(prompt)
-        return {"content": content, "mock": True}
+        content = await invoke_and_report(llm, prompt, picked)
+        return {"content": content, "model": _model}
 
     # 教学模块(新):带 requirement + options
     if task in ("plan", "lesson", "courseware", "exercise") and "requirement" in payload:
         opts = payload.get("options") or {}
         req = payload.get("requirement", "")
-        # mode=prompt:AIGC 出"提示词"(草稿);否则生成正文
+        # mode=prompt:出"提示词";mode=optimize:优化教师初稿;否则生成正文
         if payload.get("mode") == "prompt":
             prompt = _prompt_designer(task, req, opts)
+        elif payload.get("mode") == "optimize":
+            kind = {"plan": "训练方案", "lesson": "教案", "courseware": "课件", "exercise": "习题"}.get(task, "教学内容")
+            advice = payload.get("advice", "")
+            advice_line = f"教师修改意见(请重点采纳):{advice}\n" if advice else ""
+            prompt = (
+                f"你是特殊教育备课专家。请在保留教师原意的基础上,优化润色并规范排版以下{kind}初稿"
+                f"(完善结构、分层目标、可操作步骤、规范表述、清晰排版)。\n"
+                f"{advice_line}"
+                f"初稿:\n{req}\n优化稿:"
+            )
         else:
             prompt = _teaching_prompt(task, req, opts)
-        content = await llm.generate(prompt)
-        return {"content": content, "mock": True}
+        content = await invoke_and_report(llm, prompt, picked)
+        return {"content": content, "model": _model}
 
     # 训练模块(旧):基于 IEP/教案
     disorder = payload.get("disorderType", "")
     scene = payload.get("scene", "")
     mode = payload.get("mode", "")
-    if task == "courseware":
+    if task == "optimize_lesson":
+        # 教师初稿优化:保留原意,优化结构/分层/可操作性/规范表述(初稿经 iepContent 字段承载)
+        source = payload.get("iepContent", "")
+        prompt = (
+            f"你是特殊教育备课专家。请在保留教师原意的基础上,优化润色以下教案初稿"
+            f"(完善结构、分层目标、可操作步骤、规范表述;面向 {disorder} 儿童,场景 {scene},{mode}),"
+            f"输出完整优化稿。\n教案初稿:\n{source}\n优化稿:"
+        )
+    elif task == "courseware":
         source = payload.get("lessonPlanContent", "")
         prompt = (
             f"你是特殊教育课件设计助手。基于以下教案,为 {disorder} 儿童设计适配课件大纲"
@@ -163,6 +240,6 @@ async def invoke_teaching(payload: dict) -> dict:
             f"你是特殊教育备课助手。基于以下 IEP,为 {disorder} 儿童设计分层教案"
             f"(场景 {scene},{mode})。IEP:\n{source}\n分层教案:"
         )
-    content = await llm.generate(prompt)
-    return {"content": content, "mock": True}
+    content = await invoke_and_report(llm, prompt, picked)
+    return {"content": content, "model": _model}
 

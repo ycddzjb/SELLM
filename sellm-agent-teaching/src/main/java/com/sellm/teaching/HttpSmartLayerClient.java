@@ -98,4 +98,26 @@ public class HttpSmartLayerClient extends AbstractHttpSmartLayerClient implement
             throw new SmartLayerException("智能层响应解析失败", e);
         }
     }
+
+    @Override
+    public String optimizeContent(String contentType, String draft, String advice, String optionsJson) {
+        try {
+            ObjectNode body = json.createObjectNode();
+            body.put("task", contentType == null ? "" : contentType.toLowerCase());
+            body.put("mode", "optimize");   // Python 据此优化初稿而非从头生成
+            body.put("requirement", draft == null ? "" : draft);
+            if (advice != null && !advice.isBlank()) {
+                body.put("advice", advice);   // 教师修改意见
+            }
+            if (optionsJson != null && !optionsJson.isBlank()) {
+                body.set("options", json.readTree(optionsJson));
+            }
+            String resp = send("/v1/agents/teaching/invoke", json.writeValueAsString(body));
+            return json.readTree(resp).path("content").asText("");
+        } catch (SmartLayerException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new SmartLayerException("智能层响应解析失败", e);
+        }
+    }
 }

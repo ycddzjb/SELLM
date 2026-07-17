@@ -64,14 +64,20 @@
         <el-table-column prop="transcript" label="识别" show-overflow-tooltip />
       </el-table>
       <div style="margin-top:12px">
-        <el-button type="primary" :loading="evalLoading" @click="onGenEval">生成阶段评估</el-button>
+        <el-button :loading="baselineLoading" @click="onGenBaseline">生成期初基线评估</el-button>
+        <el-select v-model="baselineMode" size="small" style="width:220px;margin:0 8px">
+          <el-option label="训练前基线:本周期期初重新评估" value="OWN_BASELINE" />
+          <el-option label="训练前基线:延续上周期训练后(连续IEP)" value="PREV_OUTCOME" />
+        </el-select>
+        <el-button type="primary" :loading="evalLoading" @click="onGenEval">生成期末评估</el-button>
+        <span style="margin-left:8px;color:#999;font-size:12px">期末对比所选"训练前基线",得前后 delta</span>
       </div>
     </el-card>
 
     <!-- 3. 阶段评估 -->
     <el-card v-if="stageEval" style="max-width:960px;margin-bottom:16px">
       <div style="display:flex;justify-content:space-between;align-items:center">
-        <span>阶段评估 #{{ stageEval.id }}</span>
+        <span>{{ stageEval.phase === 'BASELINE' ? '期初基线评估' : '期末评估' }} #{{ stageEval.id }}</span>
         <el-tag :type="stageEval.status==='FINALIZED'?'success':'info'">{{ stageEval.status }}</el-tag>
       </div>
       <el-divider>量化对比(delta &gt; 0 进步 / reached 达标)</el-divider>
@@ -91,34 +97,44 @@
     </el-card>
 
     <!-- 4. 纵向对比 -->
-    <el-card v-if="compareRows.length" style="max-width:960px">
-      <div style="font-weight:600;margin-bottom:10px">纵向对比(各周期阶段评估)</div>
-      <el-table :data="compareRows" size="small">
+    <el-card v-if="cycle" style="max-width:960px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <span style="font-weight:600">纵向对比</span>
+        <el-button size="small" type="primary" :loading="longiLoading" @click="onLongitudinal">
+          生成整体纵向对比报告(建档基线 vs 最后一次训练后)
+        </el-button>
+      </div>
+      <el-table v-if="compareRows.length" :data="compareRows" size="small">
         <el-table-column prop="evalId" label="评估ID" width="90" />
         <el-table-column prop="met" label="达标项" width="90" />
         <el-table-column prop="improved" label="进步项" width="90" />
         <el-table-column prop="total" label="指标数" width="90" />
       </el-table>
+      <div v-if="longiReport" style="margin-top:12px">
+        <el-divider>整体纵向对比报告(建档初始基线 vs 最后一次训练后基线)</el-divider>
+        <pre class="box">{{ longiReport }}</pre>
+      </div>
     </el-card>
   </div>
 </template>
 <!-- SCRIPT_PLACEHOLDER -->
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   createCycle, listCyclesByChild, closeCycle, addRecord, listRecords,
-  generateStageEval, editStageEval, finalizeStageEval, compareByChild, generateNextIep
+  generateStageEval, generateBaselineEval, editStageEval, finalizeStageEval,
+  compareByChild, longitudinalReport, generateNextIep
 } from '../api/training'
 
 const route = useRoute()
 const router = useRouter()
 
 const childId = ref(route.query.childId || '')
-const diagnosisId = ref('')
-const iepId = ref('')
+const diagnosisId = ref(route.query.diagnosisId || '')
+const iepId = ref(route.query.iepId || '')
 const cycles = ref([])
 const cycle = ref(null)
 
@@ -136,6 +152,10 @@ const compareRows = ref([])
 const cycleLoading = ref(false)
 const recordLoading = ref(false)
 const evalLoading = ref(false)
+const baselineLoading = ref(false)
+const baselineMode = ref('OWN_BASELINE')   // 训练前基线来源:OWN_BASELINE 期初重评 / PREV_OUTCOME 延续上周期
+const longiLoading = ref(false)
+const longiReport = ref('')
 const editLoading = ref(false)
 const finLoading = ref(false)
 const nextLoading = ref(false)
@@ -157,6 +177,9 @@ async function loadCycles() {
   if (!childId.value) { ElMessage.warning('请填写儿童ID'); return }
   try { cycles.value = await listCyclesByChild(Number(childId.value)); loadCompare() } catch (e) {}
 }
+
+// 从 IEP 跳转带 childId 时自动列周期
+onMounted(() => { if (childId.value) loadCycles() })
 
 async function onCreateCycle() {
   if (!childId.value) { ElMessage.warning('请填写儿童ID'); return }
@@ -208,11 +231,31 @@ async function onCloseCycle() {
 async function onGenEval() {
   evalLoading.value = true
   try {
-    stageEval.value = await generateStageEval(cycle.value.id)
+    stageEval.value = await generateStageEval(cycle.value.id, baselineMode.value)
     evalContent.value = stageEval.value.draft || ''
     nextIep.value = null
-    ElMessage.success('已生成阶段评估'); loadCompare()
+    ElMessage.success('已生成期末评估'); loadCompare()
   } catch (e) {} finally { evalLoading.value = false }
+}
+
+async function onGenBaseline() {
+  baselineLoading.value = true
+  try {
+    stageEval.value = await generateBaselineEval(cycle.value.id)
+    evalContent.value = stageEval.value.draft || ''
+    nextIep.value = null
+    ElMessage.success('已生成期初基线评估(训练前起点)')
+  } catch (e) {} finally { baselineLoading.value = false }
+}
+
+async function onLongitudinal() {
+  if (!cycle.value) return
+  longiLoading.value = true
+  try {
+    const r = await longitudinalReport(cycle.value.childId)
+    longiReport.value = r.report || ''
+    ElMessage.success('已生成整体纵向对比报告')
+  } catch (e) {} finally { longiLoading.value = false }
 }
 
 async function onEditEval() {

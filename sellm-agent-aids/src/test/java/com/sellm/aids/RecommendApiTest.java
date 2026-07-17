@@ -26,14 +26,17 @@ class RecommendApiTest {
             .andExpect(jsonPath("$.data").isArray())
             .andExpect(jsonPath("$.data.length()").value(org.hamcrest.Matchers.greaterThan(0)))
             // 返回的每条都应含 ASD
-            .andExpect(jsonPath("$.data[0].disorderTypes", org.hamcrest.Matchers.hasItem("ASD")));
+            .andExpect(jsonPath("$.data[0].disorderTypes", org.hamcrest.Matchers.hasItem("ASD")))
+            // 新增字段:适用场景 + 成本情况
+            .andExpect(jsonPath("$.data[0].scenario").exists())
+            .andExpect(jsonPath("$.data[0].costLevel").exists());
     }
 
     @Test
     void 不传障碍类型返回全部() throws Exception {
         mvc.perform(get("/api/aids/recommendations").header("X-User-Id", "7"))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.length()").value(6));
+            .andExpect(jsonPath("$.data.length()").value(24));
     }
 
     @Test

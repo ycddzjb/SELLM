@@ -11,6 +11,7 @@ public class StageEvalResponse {
     private String draft;
     private String finalizedContent;
     private String status;
+    private String phase;
 
     public static StageEvalResponse of(StageEval e) {
         StageEvalResponse r = new StageEvalResponse();
@@ -22,6 +23,7 @@ public class StageEvalResponse {
         r.draft = e.getDraft();
         r.finalizedContent = e.getFinalizedContent();
         r.status = e.getStatus();
+        r.phase = e.getPhase();
         return r;
     }
 
@@ -33,4 +35,5 @@ public class StageEvalResponse {
     public String getDraft() { return draft; }
     public String getFinalizedContent() { return finalizedContent; }
     public String getStatus() { return status; }
+    public String getPhase() { return phase; }
 }

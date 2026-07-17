@@ -4,7 +4,9 @@ from typing import List
 
 from app.rag.embedder import get_embedder
 from app.rag.retriever import get_retriever
-from app.adapters.llm import get_llm
+from app.adapters.llm import get_llm_for
+from app.routing.model_router import get_router
+from app.routing.model_registry_client import invoke_and_report
 
 
 async def retrieve(query: str, category: str = None, top_k: int = 5) -> List[dict]:
@@ -21,7 +23,9 @@ async def answer_question(question: str, top_k: int = 5) -> dict:
         "你是特殊教育政策与常识问答助手。基于以下资料回答问题,并在末尾标注引用来源。\n"
         f"资料:\n{context}\n\n问题:{question}\n回答:"
     )
-    llm = get_llm()
-    answer = await llm.generate(prompt)
+    # 路由:qa→TEXT/FAST(简单问答用快模型省成本),选不到回退 mock
+    picked = await get_router().route(task_type="qa", modality="TEXT")
+    llm = get_llm_for(picked)
+    answer = await invoke_and_report(llm, prompt, picked)
     sources = [{"title": d.get("docId", ""), "source": d.get("source", "")} for d in docs]
     return {"answer": answer, "sources": sources}

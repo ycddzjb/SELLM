@@ -8,7 +8,7 @@ from app.agents.research import invoke_research
 async def test_invoke_research():
     out = await invoke_research({"topic": "特殊教育融合班级师资配置研究"})
     assert "content" in out and isinstance(out["content"], str) and out["content"]
-    assert out.get("mock") is True
+    assert out.get("model") == "mock"   # 无注册表→路由回退 mock
 
 
 @pytest.mark.asyncio

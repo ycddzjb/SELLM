@@ -36,6 +36,7 @@ public class AssetAppService {
         GeneratedAsset a = new GeneratedAsset();
         a.setOwnerId(userId);
         a.setType(type);
+        a.setSubject(req.getSubject());
         a.setPrompt(req.getPrompt());
         a.setStatus(AssetStatus.PENDING.name());
         repo.save(a);
@@ -87,6 +88,12 @@ public class AssetAppService {
             .toList();
     }
 
+    /** 软删素材(行级权限:仅本人)。 */
+    public void delete(Long userId, Long id) {
+        requireOwned(userId, id);
+        repo.softDelete(id);
+    }
+
     private String normalizeType(String raw) {
         if (raw == null || raw.isBlank()) return AssetType.IMAGE.name();
         try {
@@ -104,7 +111,7 @@ public class AssetAppService {
     }
 
     private AssetResponse toResponse(GeneratedAsset a) {
-        return new AssetResponse(a.getId(), a.getType(), a.getStatus(),
+        return new AssetResponse(a.getId(), a.getType(), a.getSubject(), a.getStatus(),
             a.getStorageKey(), mimeOf(a.getStorageKey()), a.getError());
     }
 

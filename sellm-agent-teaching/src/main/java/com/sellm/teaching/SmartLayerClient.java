@@ -30,4 +30,13 @@ public interface SmartLayerClient {
     default String generateCoursewareFromLesson(String lessonContent, String optionsJson) {
         return generateContent("COURSEWARE", lessonContent, optionsJson);
     }
+
+    /**
+     * 优化教师上传的初稿(保留原意,按修改意见完善结构/分层/排版/规范表述)。
+     * 默认复用 generateContent(stub/旧实现无需单独实现)。
+     * @param contentType LESSON/PLAN/...; @param draft 已脱敏的教师初稿正文; @param advice 已脱敏的修改意见(可空)
+     */
+    default String optimizeContent(String contentType, String draft, String advice, String optionsJson) {
+        return generateContent(contentType, draft, optionsJson);
+    }
 }

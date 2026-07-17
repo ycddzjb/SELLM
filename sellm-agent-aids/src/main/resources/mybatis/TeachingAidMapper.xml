@@ -8,9 +8,11 @@
         <result column="disorder_types" property="disorderTypes"/>
         <result column="category" property="category"/>
         <result column="usage_guide" property="usageGuide"/>
+        <result column="scenario" property="scenario"/>
+        <result column="cost_level" property="costLevel"/>
     </resultMap>
     <select id="findByDisorderType" resultMap="aidMap">
-        SELECT id, name, disorder_types, category, usage_guide FROM teaching_aid
+        SELECT id, name, disorder_types, category, usage_guide, scenario, cost_level FROM teaching_aid
         WHERE deleted = 0
         <if test="disorderType != null and disorderType != ''">
             AND disorder_types LIKE CONCAT('%"', #{disorderType}, '"%')

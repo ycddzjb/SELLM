@@ -8,7 +8,7 @@ from app.agents.aids import invoke_aids
 async def test_invoke_aids():
     out = await invoke_aids({"type": "PICTUREBOOK", "prompt": "认识情绪的绘本"})
     assert "content" in out and isinstance(out["content"], str) and out["content"]
-    assert out.get("mock") is True
+    assert out.get("model") == "mock"   # 无注册表→回退mock
 
 
 @pytest.mark.asyncio

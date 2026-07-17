@@ -94,6 +94,41 @@ public class TeachingContentAppService {
             (safe) -> smartLayer.generateContent(type, safe, optionsJson));
     }
 
+    /** 功能2:优化教师上传的初稿(按修改意见优化润色+排版)并直接落库 FINALIZED 归档。 */
+    public TeachingContent optimizeAndSave(Long userId, GenerateContentRequest req) {
+        String type = normType(req.getContentType());
+        if (req.getRequirement() == null || req.getRequirement().isBlank()) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "请上传教案初稿");
+        }
+        String optionsJson = writeJson(req.getOptions());
+        // 初稿 + 修改意见都需脱敏出网;合并脱敏保证还原映射一致,Python 只见占位符
+        String draft = req.getRequirement();
+        String advice = req.getAdvice() == null ? "" : req.getAdvice();
+        String optimized;
+        try {
+            // 用统一屏蔽表脱敏初稿与意见(分别脱敏,各自还原)
+            AnonymizationResult anonDraft = anonymizer.anonymize(draft, safeNames(req.getSubjectNames()), List.of());
+            AnonymizationResult anonAdvice = advice.isBlank() ? null
+                : anonymizer.anonymize(advice, safeNames(req.getSubjectNames()), List.of());
+            String safeAdvice = anonAdvice == null ? "" : anonAdvice.getAnonymizedText();
+            String ai = smartLayer.optimizeContent(type, anonDraft.getAnonymizedText(), safeAdvice, optionsJson);
+            optimized = anonymizer.restore(ai, anonDraft.getRestoreMap());
+        } catch (AnonymizationException ae) {
+            throw new BusinessException(ErrorCode.ANONYMIZATION_FAILED, "脱敏校验未通过,已阻断出网");
+        } catch (SmartLayerException se) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "AI 优化失败,请重试");
+        }
+        TeachingContent c = new TeachingContent();
+        c.setOwnerId(userId);
+        c.setContentType(type);
+        c.setTitle(req.getTitle() == null || req.getTitle().isBlank() ? "优化教案" : req.getTitle());
+        c.setOptions(optionsJson);
+        c.setAiDraft(optimized);
+        c.setContent(optimized);
+        c.setStatus("FINALIZED");
+        return repo.save(c);
+    }
+
     /** 基于定稿教案正文生成课件草稿(可编辑),不落库。 */
     public String genCoursewareDraft(Long userId, Long lessonId, List<String> subjectNames) {
         TeachingContent lesson = requireOwned(userId, lessonId);
@@ -174,6 +209,18 @@ public class TeachingContentAppService {
     public void delete(Long userId, Long id) {
         requireOwned(userId, id);   // 行级校验:仅本人可删
         repo.softDelete(id);
+    }
+
+    /** 超管硬删:全平台任一内容物理删除(不校验 owner);含已软删档案。调用方须已校验 role=SUPER_ADMIN。 */
+    public void hardDelete(Long id) {
+        TeachingContent c = repo.findByIdAny(id);   // 不过滤 deleted,才能硬删已软删档案
+        if (c == null) throw new BusinessException(ErrorCode.NOT_FOUND, "内容不存在");
+        repo.hardDelete(id);
+    }
+
+    /** 超管:全平台某类型内容列表。 */
+    public List<TeachingContent> listAll(String contentType) {
+        return repo.listAllByType(contentType == null ? "" : contentType.toUpperCase());
     }
 
     public List<TeachingContent> list(Long userId, String contentType) {

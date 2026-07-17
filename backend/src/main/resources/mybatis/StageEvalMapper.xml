@@ -12,21 +12,33 @@
         <result column="draft" property="draft"/>
         <result column="finalized_content" property="finalizedContent"/>
         <result column="status" property="status"/>
+        <result column="phase" property="phase"/>
+        <result column="assessment_id" property="assessmentId"/>
     </resultMap>
 
     <insert id="insert" parameterType="map" useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO stage_eval (cycle_id, child_id, scores_summary, delta_summary, draft, finalized_content, status)
-        VALUES (#{cycleId}, #{childId}, #{scoresSummary}, #{deltaSummary}, #{draft}, #{finalizedContent}, #{status})
+        INSERT INTO stage_eval (cycle_id, child_id, scores_summary, delta_summary, draft, finalized_content, status, phase, assessment_id)
+        VALUES (#{cycleId}, #{childId}, #{scoresSummary}, #{deltaSummary}, #{draft}, #{finalizedContent}, #{status}, #{phase}, #{assessmentId})
     </insert>
 
     <select id="findById" parameterType="long" resultMap="evalMap">
-        SELECT id, cycle_id, child_id, scores_summary, delta_summary, draft, finalized_content, status
+        SELECT id, cycle_id, child_id, scores_summary, delta_summary, draft, finalized_content, status, phase, assessment_id
         FROM stage_eval WHERE id = #{id}
     </select>
 
     <select id="findByCycleId" parameterType="long" resultMap="evalMap">
-        SELECT id, cycle_id, child_id, scores_summary, delta_summary, draft, finalized_content, status
+        SELECT id, cycle_id, child_id, scores_summary, delta_summary, draft, finalized_content, status, phase, assessment_id
         FROM stage_eval WHERE cycle_id = #{cycleId} ORDER BY id DESC LIMIT 1
+    </select>
+
+    <select id="findByCycleIdAndPhase" resultMap="evalMap">
+        SELECT id, cycle_id, child_id, scores_summary, delta_summary, draft, finalized_content, status, phase, assessment_id
+        FROM stage_eval WHERE cycle_id = #{cycleId} AND phase = #{phase} ORDER BY id DESC LIMIT 1
+    </select>
+
+    <select id="findLatestByChildAndPhase" resultMap="evalMap">
+        SELECT id, cycle_id, child_id, scores_summary, delta_summary, draft, finalized_content, status, phase, assessment_id
+        FROM stage_eval WHERE child_id = #{childId} AND phase = #{phase} ORDER BY id DESC LIMIT 1
     </select>
 
     <update id="updateDraftEdited">

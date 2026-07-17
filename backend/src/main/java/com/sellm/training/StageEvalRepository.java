@@ -22,6 +22,8 @@ public class StageEvalRepository {
         row.put("draft", e.getDraft());
         row.put("finalizedContent", e.getFinalizedContent());
         row.put("status", e.getStatus());
+        row.put("phase", e.getPhase() == null ? "OUTCOME" : e.getPhase());
+        row.put("assessmentId", e.getAssessmentId());
         mapper.insert(row);
         e.setId(((Number) row.get("id")).longValue());
         return e;
@@ -38,6 +40,18 @@ public class StageEvalRepository {
         return row == null ? null : toEval(row);
     }
 
+    /** 取某周期指定阶段(BASELINE 期初 / OUTCOME 期末)的评估。 */
+    public StageEval findByCycleAndPhase(Long cycleId, String phase) {
+        Map<String, Object> row = mapper.findByCycleIdAndPhase(cycleId, phase);
+        return row == null ? null : toEval(row);
+    }
+
+    /** 取某儿童最新的指定阶段评估(纵向报告取最后一次 OUTCOME 用)。 */
+    public StageEval findLatestByChildAndPhase(Long childId, String phase) {
+        Map<String, Object> row = mapper.findLatestByChildAndPhase(childId, phase);
+        return row == null ? null : toEval(row);
+    }
+
     public void updateDraft(Long id, String draft) {
         mapper.updateDraftEdited(id, draft);
     }
@@ -49,7 +63,7 @@ public class StageEvalRepository {
     }
 
     private StageEval toEval(Map<String, Object> row) {
-        return new StageEval(
+        StageEval e = new StageEval(
             ((Number) row.get("id")).longValue(),
             ((Number) row.get("cycleId")).longValue(),
             ((Number) row.get("childId")).longValue(),
@@ -57,6 +71,9 @@ public class StageEvalRepository {
             (String) row.get("deltaSummary"),
             (String) row.get("draft"),
             (String) row.get("finalizedContent"),
-            (String) row.get("status"));
+            (String) row.get("status"),
+            row.get("phase") == null ? "OUTCOME" : (String) row.get("phase"));
+        e.setAssessmentId(row.get("assessmentId") == null ? null : ((Number) row.get("assessmentId")).longValue());
+        return e;
     }
 }
