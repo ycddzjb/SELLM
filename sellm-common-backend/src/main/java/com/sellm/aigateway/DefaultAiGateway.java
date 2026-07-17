@@ -2,9 +2,8 @@ package com.sellm.aigateway;
 
 import com.sellm.anonymizer.AnonymizationResult;
 import com.sellm.anonymizer.Anonymizer;
-import org.springframework.stereotype.Component;
 
-@Component
+// 装配由 AiGatewayConfig 按 sellm.ai.gateway-mode 决定(原 @Component 移除,避免与 SmartLayerAiGateway 冲突)
 public class DefaultAiGateway implements AiGateway {
 
     private final Anonymizer anonymizer;
