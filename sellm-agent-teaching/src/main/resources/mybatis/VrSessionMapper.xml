@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sellm.teaching.VrSessionMapper">
+    <resultMap id="sesMap" type="com.sellm.teaching.VrSessionRecord">
+        <id column="id" property="id"/>
+        <result column="prescription_id" property="prescriptionId"/>
+        <result column="duration_sec" property="durationSec"/>
+        <result column="completion" property="completion"/>
+        <result column="discomfort_flag" property="discomfortFlag"/>
+        <result column="observation" property="observation"/>
+        <result column="raw_data" property="rawData"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="com.sellm.teaching.VrSessionRecord"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO vr_session_record
+            (prescription_id, duration_sec, completion, discomfort_flag, observation, raw_data)
+        VALUES
+            (#{prescriptionId}, #{durationSec}, #{completion}, #{discomfortFlag}, #{observation}, #{rawData})
+    </insert>
+
+    <select id="listByPrescription" resultMap="sesMap">
+        SELECT id, prescription_id, duration_sec, completion, discomfort_flag, observation, raw_data
+        FROM vr_session_record WHERE prescription_id = #{prescriptionId} ORDER BY id DESC
+    </select>
+</mapper>

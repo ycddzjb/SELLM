@@ -39,4 +39,16 @@ public interface SmartLayerClient {
     default String optimizeContent(String contentType, String draft, String advice, String optionsJson) {
         return generateContent(contentType, draft, optionsJson);
     }
+
+    /**
+     * 生成 VR 训练处方草案(social/生活技能场景)。入参已脱敏,不还原。
+     * 默认复用 generateContent(type=VR_PRESCRIPTION),便于 stub/旧实现无需单独实现。
+     * @param disorderType ASD/智力障碍; @param trainGoal 社交沟通/生活技能; @param sceneId 场景; @param anonProfile 脱敏画像(可空)
+     */
+    default String generateVrPrescription(String disorderType, String trainGoal, String sceneId, String anonProfile) {
+        String req = "障碍类型:" + disorderType + ";训练目标:" + trainGoal
+                + ";场景:" + (sceneId == null ? "" : sceneId)
+                + ";画像:" + (anonProfile == null ? "" : anonProfile);
+        return generateContent("VR_PRESCRIPTION", req, null);
+    }
 }

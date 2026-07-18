@@ -45,3 +45,32 @@ CREATE TABLE IF NOT EXISTS teaching_content (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     deleted TINYINT DEFAULT 0
 );
+
+-- VR 交互训练:处方(教师配置,AI 产草案人工定稿)
+CREATE TABLE IF NOT EXISTS vr_prescription (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    child_id BIGINT NOT NULL,
+    disorder_type VARCHAR(32) NOT NULL,       -- ASD/智力障碍
+    train_goal VARCHAR(64) NOT NULL,          -- 社交沟通/生活技能
+    scene_id VARCHAR(64),                     -- VR 场景标识(对接内容端)
+    session_plan TEXT,                        -- JSON:次数/单次时长上限
+    sensory_params TEXT,                      -- JSON:亮度/音量/运动强度
+    ai_draft TEXT,                            -- AI 处方草案原文
+    status VARCHAR(16) NOT NULL DEFAULT 'DRAFT', -- DRAFT/FINAL/RUNNING/DONE
+    created_by BIGINT NOT NULL,               -- 行级权限
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted TINYINT DEFAULT 0
+);
+
+-- VR 交互训练:训练记录(VR 终端回传;observation 为 PII 敏感,加密落库)
+CREATE TABLE IF NOT EXISTS vr_session_record (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    prescription_id BIGINT NOT NULL,
+    duration_sec INT DEFAULT 0,
+    completion TEXT,                          -- JSON:完成度/正确率
+    discomfort_flag TINYINT NOT NULL DEFAULT 0, -- 不适熔断标记
+    observation TEXT,                         -- 情绪/行为观测(加密后密文)
+    raw_data TEXT,                            -- JSON 原始回传
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);

@@ -22,3 +22,7 @@ mybatis:
   mapper-locations: classpath*:mybatis/*.xml
   configuration:
     map-underscore-to-camel-case: true
+
+sellm:
+  crypto:
+    aes-key: dev-teaching-aes-256-key-32byte!
