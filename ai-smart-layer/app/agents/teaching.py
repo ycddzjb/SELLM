@@ -180,6 +180,19 @@ def _courseware_from_lesson(lesson_content: str, opts: dict) -> str:
     )
 
 
+def _vr_prescription_prompt(requirement: str) -> str:
+    """VR 交互训练处方 prompt。入参已脱敏(不含姓名/身份)。ASD 默认感觉友好参数(低亮度/低音量/低运动)。"""
+    return (
+        "你是特殊教育 VR 交互训练处方专家,面向孤独症(社交沟通)与智力障碍(生活技能)儿童。"
+        f"请基于以下已脱敏信息设计一份 VR 训练处方草案。{requirement}\n"
+        "【安全约束(务必遵守)】单次时长 ≤10-15 分钟并内建休息;孤独症默认低亮度、低音量、无突发刺激以防感觉超载;"
+        "可检测晕动/情绪崩溃即中止(不适熔断)。\n"
+        "【必须包含】一、训练目标(可观测);二、VR 场景与任务分解(可重复演练);三、节次计划"
+        "(次数/每次时长上限);四、感觉友好参数(亮度/音量/运动强度);五、成人监督与数据观测建议。\n"
+        "输出纯文本,层次分明,便于教师编辑定稿。"
+    )
+
+
 async def invoke_teaching(payload: dict) -> dict:
     task = payload.get("task", "lesson_plan")
     # 路由:教学类→TEXT/STANDARD,选不到回退 mock
@@ -191,6 +204,12 @@ async def invoke_teaching(payload: dict) -> dict:
     if task == "courseware_from_lesson":
         opts = payload.get("options") or {}
         prompt = _courseware_from_lesson(payload.get("lessonContent", ""), opts)
+        content = await invoke_and_report(llm, prompt, picked)
+        return {"content": content, "model": _model}
+
+    # VR 交互训练处方(带 requirement)
+    if task == "vr_prescription":
+        prompt = _vr_prescription_prompt(payload.get("requirement", ""))
         content = await invoke_and_report(llm, prompt, picked)
         return {"content": content, "model": _model}
 

@@ -92,3 +92,14 @@ async def test_plan_education_vs_training_split():
         "options": {"trainingCycle": "月份", "disorderTypes": ["孤独症"]}})
     assert edu["content"] and tr["content"]
     assert edu.get("model") == "mock" and tr.get("model") == "mock"
+
+
+@pytest.mark.asyncio
+async def test_invoke_vr_prescription():
+    # VR 交互训练处方生成(task=vr_prescription)
+    out = await invoke_teaching({
+        "task": "vr_prescription",
+        "requirement": "障碍类型:ASD;训练目标:社交沟通;场景:greeting;画像:",
+    })
+    assert "content" in out and isinstance(out["content"], str) and out["content"]
+    assert out.get("model") == "mock"
