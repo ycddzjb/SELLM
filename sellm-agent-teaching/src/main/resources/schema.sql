@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS teaching_content (
     content TEXT,
     status VARCHAR(16) NOT NULL,         -- DRAFT/FINALIZED
     source_id BIGINT,                    -- 课件关联来源教案 id(可空)
+    textbook_sources TEXT,               -- JSON:教材来源 [{source,content,score}]
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     deleted TINYINT DEFAULT 0

@@ -49,7 +49,11 @@ class TeachingContentSoftDeleteTest {
         @Bean @Primary SmartLayerClient stubClient() {
             return new SmartLayerClient() {
                 @Override public String generate(String t, String c, String d, String s, String m) { return "x"; }
-                @Override public String generateContent(String ct, String req, String opts) { return "[AI] " + ct; }
+                @Override public com.sellm.teaching.dto.TeachingGenerateResponse generateContent(String ct, String req, String opts) {
+                    com.sellm.teaching.dto.TeachingGenerateResponse resp = new com.sellm.teaching.dto.TeachingGenerateResponse();
+                    resp.setContent("[AI] " + ct);
+                    return resp;
+                }
             };
         }
     }

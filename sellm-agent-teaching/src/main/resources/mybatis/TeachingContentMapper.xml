@@ -13,27 +13,28 @@
         <result column="status" property="status"/>
         <result column="source_id" property="sourceId"/>
         <result column="deleted" property="deleted"/>
+        <result column="textbook_sources" property="textbookSources"/>
     </resultMap>
     <insert id="insert" parameterType="map" useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO teaching_content (owner_id, content_type, title, options, ai_draft, content, status, source_id)
-        VALUES (#{ownerId}, #{contentType}, #{title}, #{options}, #{aiDraft}, #{content}, #{status}, #{sourceId})
+        INSERT INTO teaching_content (owner_id, content_type, title, options, ai_draft, content, status, source_id, textbook_sources)
+        VALUES (#{ownerId}, #{contentType}, #{title}, #{options}, #{aiDraft}, #{content}, #{status}, #{sourceId}, #{textbookSources})
     </insert>
     <select id="findById" parameterType="long" resultMap="contentMap">
-        SELECT id, owner_id, content_type, title, options, ai_draft, content, status, source_id, deleted
+        SELECT id, owner_id, content_type, title, options, ai_draft, content, status, source_id, deleted, textbook_sources
         FROM teaching_content WHERE id = #{id} AND deleted = 0
     </select>
     <select id="findByIdAny" parameterType="long" resultMap="contentMap">
-        SELECT id, owner_id, content_type, title, options, ai_draft, content, status, source_id, deleted
+        SELECT id, owner_id, content_type, title, options, ai_draft, content, status, source_id, deleted, textbook_sources
         FROM teaching_content WHERE id = #{id}
     </select>
     <select id="findByOwnerAndType" resultMap="contentMap">
-        SELECT id, owner_id, content_type, title, options, ai_draft, content, status, source_id, deleted
+        SELECT id, owner_id, content_type, title, options, ai_draft, content, status, source_id, deleted, textbook_sources
         FROM teaching_content WHERE owner_id = #{ownerId} AND content_type = #{contentType} AND deleted = 0
         ORDER BY id DESC
     </select>
     <update id="update" parameterType="map">
         UPDATE teaching_content SET title = #{title}, ai_draft = #{aiDraft}, content = #{content}, status = #{status},
-            updated_at = CURRENT_TIMESTAMP WHERE id = #{id}
+            textbook_sources = #{textbookSources}, updated_at = CURRENT_TIMESTAMP WHERE id = #{id}
     </update>
 
     <update id="softDelete" parameterType="long">
@@ -46,7 +47,7 @@
 
     <!-- 超管全平台:含已软删档案(deleted=1),活跃在前、已删在后 -->
     <select id="findAllByType" resultMap="contentMap">
-        SELECT id, owner_id, content_type, title, options, ai_draft, content, status, source_id, deleted
+        SELECT id, owner_id, content_type, title, options, ai_draft, content, status, source_id, deleted, textbook_sources
         FROM teaching_content WHERE content_type = #{contentType}
         ORDER BY deleted ASC, id DESC
     </select>

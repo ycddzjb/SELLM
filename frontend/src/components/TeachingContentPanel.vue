@@ -6,37 +6,8 @@
           <el-input v-model="form.title" placeholder="如:认识情绪——高兴与难过" />
         </el-form-item>
 
-        <!-- 习题:残障类型单选 + 题型/难度/学段/方向 -->
-        <template v-if="type === 'EXERCISE'">
-          <el-form-item label="残障类型">
-            <el-select v-model="form.disorderType" placeholder="选择" style="width:220px">
-              <el-option v-for="d in DISORDER_TYPES" :key="d.code" :label="d.label" :value="d.code" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="题型">
-            <el-select v-model="form.questionType" style="width:220px">
-              <el-option v-for="q in QUESTION_TYPES" :key="q.code" :label="q.label" :value="q.code" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="难度">
-            <el-select v-model="form.difficulty" style="width:220px">
-              <el-option v-for="d in DIFFICULTIES" :key="d.code" :label="d.label" :value="d.code" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="学段">
-            <el-select v-model="form.stage" style="width:220px">
-              <el-option v-for="s in STAGES" :key="s.code" :label="s.label" :value="s.code" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="出题方向">
-            <el-select v-model="form.direction" style="width:220px">
-              <el-option v-for="d in QUESTION_DIRECTIONS" :key="d.code" :label="d.label" :value="d.code" />
-            </el-select>
-          </el-form-item>
-        </template>
-
-        <!-- 训练方案/教案/课件:统一 8 字段 -->
-        <template v-else>
+        <!-- 训练方案/教案/课件:统一 8 字段(专项训练 EXERCISE 不显示,仅标题+要求) -->
+        <template v-if="type !== 'EXERCISE'">
           <el-form-item label="残障类型">
             <el-select v-model="form.disorderTypes" multiple filterable allow-create default-first-option
                        placeholder="可多选可输入" style="width:100%">
@@ -72,18 +43,20 @@
 
         <el-form-item label="内容与要求">
           <div style="width:100%">
-            <div style="margin-bottom:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <el-select placeholder="插入提问模板" style="width:200px" @change="onPickTemplate">
-                <el-option v-for="(t,i) in TEACHING_TEMPLATES" :key="i" :label="t.title" :value="i" />
-              </el-select>
-              <span style="color:#999;font-size:12px">或点提问示例直接生成:</span>
-            </div>
-            <div style="margin-bottom:8px;display:flex;gap:6px;flex-wrap:wrap">
-              <el-tag v-for="(ex,i) in TEACHING_EXAMPLES" :key="i" type="info" effect="plain"
-                      style="cursor:pointer" @click="onPickExample(ex)">{{ ex }}</el-tag>
-            </div>
-            <el-input v-model="form.requirement" type="textarea" :rows="4"
-                      placeholder="输入标题/文本/章节/大纲/知识点等内容与具体要求,或选模板/示例" />
+            <template v-if="type !== 'EXERCISE'">
+              <div style="margin-bottom:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <el-select placeholder="插入提问模板" style="width:200px" @change="onPickTemplate">
+                  <el-option v-for="(t,i) in TEACHING_TEMPLATES" :key="i" :label="t.title" :value="i" />
+                </el-select>
+                <span style="color:#999;font-size:12px">或点提问示例直接生成:</span>
+              </div>
+              <div style="margin-bottom:8px;display:flex;gap:6px;flex-wrap:wrap">
+                <el-tag v-for="(ex,i) in TEACHING_EXAMPLES" :key="i" type="info" effect="plain"
+                        style="cursor:pointer" @click="onPickExample(ex)">{{ ex }}</el-tag>
+              </div>
+            </template>
+            <el-input v-model="form.requirement" type="textarea" :rows="6"
+                      placeholder="输入专项训练的目标、内容与具体要求" />
           </div>
         </el-form-item>
         <el-button type="primary" :loading="genLoading" @click="onGenerate">生成{{ typeLabel }}</el-button>
@@ -107,6 +80,22 @@
         <span>{{ item.title || typeLabel }} #{{ item.id }}</span>
         <el-tag :type="item.status==='FINALIZED'?'success':'info'">{{ item.status }}</el-tag>
       </div>
+
+      <!-- 教材来源(如果有) -->
+      <template v-if="item.textbookSources && item.textbookSources.length">
+        <el-divider>参考教材</el-divider>
+        <div style="background:#fef9f5;border:1px solid #e7e1d7;border-radius:4px;padding:12px;margin-bottom:16px">
+          <div v-for="(src, idx) in item.textbookSources" :key="idx" style="margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed #e7e1d7">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+              <el-tag size="small" type="warning" effect="plain">教材</el-tag>
+              <span style="font-weight:500;color:#1f2421">{{ src.source }}</span>
+              <span style="color:#999;font-size:12px">相关度: {{ (src.score * 100).toFixed(0) }}%</span>
+            </div>
+            <div style="color:#5c635d;font-size:13px;line-height:1.6;padding-left:8px">{{ src.content }}</div>
+          </div>
+        </div>
+      </template>
+
       <el-divider>AI 草案</el-divider>
       <pre style="white-space:pre-wrap;background:#f7f7f7;padding:12px;border-radius:4px;max-height:300px;overflow:auto">{{ item.aiDraft }}</pre>
       <el-divider>定稿内容</el-divider>
@@ -133,7 +122,7 @@ import { generateContent, editContent as apiEdit, finalizeContent, listContents 
 import { exportWord, exportPpt, exportMarkdown } from '../utils/exporter'
 
 const props = defineProps({ type: { type: String, required: true } })
-const TYPE_LABELS = { PLAN: '训练方案', LESSON: '教学方案', COURSEWARE: '课件', EXERCISE: '课后练习' }
+const TYPE_LABELS = { PLAN: '训练方案', LESSON: '教学方案', COURSEWARE: '课件', EXERCISE: '专项训练' }
 const typeLabel = computed(() => TYPE_LABELS[props.type] || '内容')
 
 const form = reactive({
@@ -163,17 +152,12 @@ function onPickExample(ex) {
 }
 
 function buildOptions() {
+  // 专项训练:极简,仅凭标题 + 要求文本生成,不带结构化选项
   if (props.type === 'EXERCISE') {
-    return {
-      disorderType: form.disorderType,
-      questionType: labelOf(QUESTION_TYPES, form.questionType),
-      difficulty: labelOf(DIFFICULTIES, form.difficulty),
-      stage: labelOf(STAGES, form.stage),
-      direction: labelOf(QUESTION_DIRECTIONS, form.direction)
-    }
+    return {}
   }
   // 训练方案/教案/课件:统一 8 字段(下拉值已是 label / 自由输入文本)
-  return {
+  const opts = {
     disorderTypes: form.disorderTypes,   // 数组(label 或自由输入)
     stage: form.stage,
     subject: form.subject,
@@ -181,6 +165,11 @@ function buildOptions() {
     scene: form.scene,
     form: form.form
   }
+  // 教案类型默认启用教材 RAG 检索
+  if (props.type === 'LESSON') {
+    opts.useTextbookRag = true
+  }
+  return opts
 }
 function labelOf(arr, code) { const x = arr.find(i => i.code === code); return x ? x.label : (code || '') }
 

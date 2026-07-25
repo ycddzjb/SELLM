@@ -46,7 +46,11 @@ class ContentOptimizeApiTest {
         final AtomicReference<String> lastAdvice = new AtomicReference<>();
         volatile boolean throwError = false;
         @Override public String generate(String t, String c, String d, String s, String m) { return "x"; }
-        @Override public String generateContent(String ct, String req, String opts) { return "[AI] " + ct; }
+        @Override public com.sellm.teaching.dto.TeachingGenerateResponse generateContent(String ct, String req, String opts) {
+            var resp = new com.sellm.teaching.dto.TeachingGenerateResponse();
+            resp.setContent("[AI] " + ct);
+            return resp;
+        }
         @Override public String optimizeContent(String ct, String draft, String advice, String opts) {
             if (throwError) throw new SmartLayerException("down");
             lastDraft.set(draft); lastAdvice.set(advice);

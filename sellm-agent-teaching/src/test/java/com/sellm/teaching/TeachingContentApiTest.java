@@ -50,8 +50,10 @@ class TeachingContentApiTest {
         @Bean @Primary SmartLayerClient stubClient() {
             return new SmartLayerClient() {
                 @Override public String generate(String task, String c, String d, String s, String m) { return "x"; }
-                @Override public String generateContent(String contentType, String requirement, String optionsJson) {
-                    return "[AI] " + contentType + " 草案";
+                @Override public com.sellm.teaching.dto.TeachingGenerateResponse generateContent(String contentType, String requirement, String optionsJson) {
+                    com.sellm.teaching.dto.TeachingGenerateResponse resp = new com.sellm.teaching.dto.TeachingGenerateResponse();
+                    resp.setContent("[AI] " + contentType + " 草案");
+                    return resp;
                 }
             };
         }

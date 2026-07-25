@@ -8,9 +8,14 @@
         <!-- ══ 平台一:智能体平台 ══ -->
         <el-menu-item-group title="智能体平台">
           <el-menu-item index="/qa"><span>🤖 问答机器人</span></el-menu-item>
-          <el-menu-item v-if="auth.isTeacher || auth.isSuperAdmin" index="/teaching">
-            <span>📚 智能教学</span>
-          </el-menu-item>
+          <!-- 智能教学:四个模块(教学方案/训练方案/VR练习/专项训练),各自独立入口 -->
+          <el-sub-menu v-if="auth.isTeacher || auth.isSuperAdmin" index="teaching-group">
+            <template #title><span>📚 智能教学</span></template>
+            <el-menu-item index="/teaching/lesson"><span>　　教学方案</span></el-menu-item>
+            <el-menu-item index="/teaching/plan"><span>　　训练方案</span></el-menu-item>
+            <el-menu-item index="/teaching/vr"><span>　　VR练习</span></el-menu-item>
+            <el-menu-item index="/teaching/exercise"><span>　　专项训练</span></el-menu-item>
+          </el-sub-menu>
           <!-- 智能评估:三个过程(诊断评估→IEP→训练追踪),各自独立入口 -->
           <el-sub-menu v-if="auth.isTeacher || auth.isSuperAdmin" index="assessment-group">
             <template #title><span>🩺 智能评估</span></template>

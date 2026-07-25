@@ -21,6 +21,7 @@ public class TeachingContentRepository {
         row.put("content", c.getContent());
         row.put("status", c.getStatus());
         row.put("sourceId", c.getSourceId());
+        row.put("textbookSources", c.getTextbookSources());
         mapper.insert(row);
         c.setId(((Number) row.get("id")).longValue());
         return c;
@@ -57,6 +58,7 @@ public class TeachingContentRepository {
         row.put("aiDraft", c.getAiDraft());
         row.put("content", c.getContent());
         row.put("status", c.getStatus());
+        row.put("textbookSources", c.getTextbookSources());
         mapper.update(row);
     }
 
@@ -80,6 +82,7 @@ public class TeachingContentRepository {
         c.setStatus((String) row.get("status"));
         if (row.get("sourceId") != null) c.setSourceId(((Number) row.get("sourceId")).longValue());
         c.setDeleted(row.get("deleted") == null ? 0 : ((Number) row.get("deleted")).intValue());
+        c.setTextbookSources((String) row.get("textbookSources"));
         return c;
     }
 }

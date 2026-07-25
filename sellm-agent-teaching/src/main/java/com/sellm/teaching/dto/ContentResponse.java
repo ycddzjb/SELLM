@@ -1,6 +1,9 @@
 package com.sellm.teaching.dto;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sellm.teaching.TeachingContent;
+import java.util.List;
 
 /** 教学内容响应。 */
 public class ContentResponse {
@@ -14,6 +17,9 @@ public class ContentResponse {
     private String options;
     private Long sourceId;
     private Integer deleted;
+    private List<TextbookSource> textbookSources;
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     public static ContentResponse of(TeachingContent c) {
         ContentResponse r = new ContentResponse();
@@ -27,6 +33,17 @@ public class ContentResponse {
         r.options = c.getOptions();
         r.sourceId = c.getSourceId();
         r.deleted = c.getDeleted();
+
+        // 解析 textbookSources JSON → List<TextbookSource>
+        if (c.getTextbookSources() != null && !c.getTextbookSources().isBlank()) {
+            try {
+                r.textbookSources = JSON.readValue(c.getTextbookSources(),
+                    new TypeReference<List<TextbookSource>>() {});
+            } catch (Exception ignored) {
+                r.textbookSources = null;
+            }
+        }
+
         return r;
     }
 
@@ -40,4 +57,18 @@ public class ContentResponse {
     public String getOptions() { return options; }
     public Long getSourceId() { return sourceId; }
     public Integer getDeleted() { return deleted; }
+    public List<TextbookSource> getTextbookSources() { return textbookSources; }
+
+    public static class TextbookSource {
+        private String source;
+        private String content;
+        private Double score;
+
+        public String getSource() { return source; }
+        public void setSource(String source) { this.source = source; }
+        public String getContent() { return content; }
+        public void setContent(String content) { this.content = content; }
+        public Double getScore() { return score; }
+        public void setScore(Double score) { this.score = score; }
+    }
 }

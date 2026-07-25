@@ -62,7 +62,16 @@ async def qa_invoke(payload: dict):
 @app.post("/v1/agents/teaching/invoke")
 async def teaching_invoke(payload: dict):
     """教学训练 Agent 教案/课件生成(接收脱敏后文本)。"""
-    return await invoke_teaching(payload)
+    import traceback
+    try:
+        print(f"[DEBUG] teaching_invoke received: {payload}")
+        result = await invoke_teaching(payload)
+        print(f"[DEBUG] teaching_invoke completed, keys: {list(result.keys()) if isinstance(result, dict) else type(result)}")
+        return result
+    except Exception as e:
+        print(f"[ERROR] teaching_invoke failed: {e}")
+        traceback.print_exc()
+        raise
 
 
 @app.post("/v1/agents/research/invoke")

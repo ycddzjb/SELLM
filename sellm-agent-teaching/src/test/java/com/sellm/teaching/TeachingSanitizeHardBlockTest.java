@@ -59,8 +59,11 @@ class TeachingSanitizeHardBlockTest {
         @Override public String generate(String task, String c, String d, String s, String m) {
             called = true; return "should-not-be-called";
         }
-        @Override public String generateContent(String contentType, String requirement, String optionsJson) {
-            called = true; return "should-not-be-called";
+        @Override public com.sellm.teaching.dto.TeachingGenerateResponse generateContent(String contentType, String requirement, String optionsJson) {
+            called = true;
+            var resp = new com.sellm.teaching.dto.TeachingGenerateResponse();
+            resp.setContent("should-not-be-called");
+            return resp;
         }
     }
 

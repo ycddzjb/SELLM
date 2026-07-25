@@ -40,7 +40,11 @@ class VrTrainingApiTest {
 
     static class StubClient implements SmartLayerClient {
         @Override public String generate(String t, String c, String d, String s, String m) { return "x"; }
-        @Override public String generateContent(String ct, String req, String opts) { return "[VR处方草案] " + req; }
+        @Override public com.sellm.teaching.dto.TeachingGenerateResponse generateContent(String ct, String req, String opts) {
+            var resp = new com.sellm.teaching.dto.TeachingGenerateResponse();
+            resp.setContent("[VR处方草案] " + req);
+            return resp;
+        }
     }
 
     @Test

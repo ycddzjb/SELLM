@@ -1,11 +1,16 @@
 """教学训练 Agent。
 教学(新):task=plan/lesson/courseware/exercise,带 requirement + options
-  (残障类型多选/学段/学科/领域/场景/形式/题型等)。
+  (残障类型多选/学段/学期/学科/场景/形式/题型等)。
 训练(旧IEP,保留兜底):task=lesson_plan/courseware,基于 IEP/教案。
 mock LLM 默认不外联;Python 只见脱敏文本,不还原。"""
+import logging
+from typing import List
 from app.adapters.llm import get_llm_for
 from app.routing.model_router import get_router
 from app.routing.model_registry_client import invoke_and_report
+from app.rag.pipeline import retrieve
+
+logger = logging.getLogger(__name__)
 
 _DISORDER = {
     "ASD": "孤独症", "DEVELOPMENTAL_DELAY": "发育迟缓", "INTELLECTUAL": "智力障碍",
@@ -45,19 +50,170 @@ _FORMAT_RULE = (
     "- 段落之间用空行分隔,层次分明,便于直接导出为 Word 文档。\n"
 )
 
+# ── 培智学校生活语文课标(2016)学段目标:低/中/高年级五领域,供 prompt 注入课标依据 ──
+_PEIZHI_YUWEN_STANDARD = {
+    "低年级": (
+        "低年级段(1~3年级)课标目标:\n"
+        "倾听与说话:注意倾听;听懂常用词语/简单句子并适当回应;能模仿运用生活常用语言;"
+        "用简短语言表达个人基本需求;能作简单自我介绍;学说普通话。\n"
+        "识字与写字:关注汉字、萌发识字兴趣;区别图形与汉字;认读生活常用汉字10~50个;"
+        "掌握握笔姿势、认识笔画;能用铅笔描写或抄写常用汉字;按从左到右格式书写(多认少写)。\n"
+        "阅读:以正确姿势看书;从图片找出熟悉的人物与情景;知道文字与画面对应;"
+        "阅读简单图画了解大意;认识句号逗号问号感叹号;用普通话朗读简单句;诵读诗歌5~10首。\n"
+        "综合性学习:熟悉班级环境与同伴交谈获取信息;参加班级学校活动,养成良好语言行为习惯。"
+    ),
+    "中年级": (
+        "中年级段(4~6年级)课标目标:\n"
+        "倾听与说话:认真倾听不插话;听懂问询/简单故事;从语气语调理解情绪;使用礼貌用语;"
+        "用一句或几句话表达需求;能作自我介绍;简单讲述生活中的事;能简单转述;用普通话交谈;能简单提问。\n"
+        "识字与写字:认识常用偏旁部首;累计认读常用汉字50~300个;书写常用词语;"
+        "累计会写常用汉字50~100个;能修改错字;养成良好书写习惯与写字姿势(先认后写、多认少写)。\n"
+        "阅读:阅读环境常用符号信息;阅读图为主文为辅的图书了解大意;把握事件顺序;"
+        "阅读图文短文/一段话获取信息;初步阅读叙事短文了解时地人事;用普通话正确连贯朗读一段话;背诵诗文10~20篇。\n"
+        "写话与习作(起步):用图文卡或词语组成一句话;仿写一句话;使用句号;按从左到右顺序写句子;对写话有兴趣。\n"
+        "综合性学习:就感兴趣内容提问;参与讲故事/课本剧/朗诵等语言活动;熟悉社区环境认识常见标识。"
+    ),
+    "高年级": (
+        "高年级段(7~9年级)课标目标:\n"
+        "倾听与说话:耐心认真倾听并理解意思;听懂生活话题/任务分工操作步骤;能用语言求助;"
+        "能向他人介绍自己;简单转述别人说话主要内容;会使用电话沟通;依情境使用恰当语言;养成不懂就问、文明友善交流习惯。\n"
+        "识字与写字:掌握常用偏旁部首;累计认读常用汉字100~500个;用硬笔书写;"
+        "累计会写常用汉字100~300个;养成良好书写习惯、字迹清楚端正。\n"
+        "阅读:用目录页码题目找资料;借助关键词句说出课文主要内容;阅读叙事短文理解重点词句;"
+        "阅读简单应用文(通知/公告/说明书)理解主要信息;阅读非连续性文本(时刻表/购物清单)获取信息;"
+        "正确朗读课文;背诵诗文18~50篇。\n"
+        "写话与习作:乐于书面表达;仿写一段话;根据生活情境图写几句话;借助观察想象写一段话;"
+        "能写简单应用文(贺卡/简历/收条/短信);用文字记录个人生活信息。\n"
+        "综合性学习:参与社区生活并用图文语言展示经验;参与语言/文化活动;运用语文知识解决生活简单问题。"
+    ),
+}
 
-def _teaching_prompt(task: str, requirement: str, opts: dict) -> str:
+# 年级(前端"一年级"~"九年级")→ 课标学段
+def _peizhi_stage_key(stage: str) -> str:
+    s = stage or ""
+    for g in ("一", "二", "三"):
+        if g in s:
+            return "低年级"
+    for g in ("四", "五", "六"):
+        if g in s:
+            return "中年级"
+    for g in ("七", "八", "九"):
+        if g in s:
+            return "高年级"
+    return ""
+
+
+def _is_peizhi_yuwen(opts: dict) -> bool:
+    """命中"培智教育 × 生活语文"→ 走专属教案 builder。"""
+    set_ = opts.get("specialEduType", "") or ""
+    subject = opts.get("subject", "") or ""
+    return ("培智" in set_) and ("生活语文" in subject)
+
+
+async def _retrieve_textbook_context(requirement: str, opts: dict, top_k: int = 3) -> tuple[str, list[dict]]:
+    """从教材库检索相关内容,返回(上下文文本, 原始docs列表)。"""
+    # 构建检索查询:结合主题、学段、学科
+    stage = opts.get("stage", "")
+    subject = opts.get("subject", "")
+    query_parts = [requirement]
+    if stage:
+        query_parts.insert(0, stage)
+    if subject and subject != "生活语文":  # 生活语文已在库中,避免重复
+        query_parts.insert(0, subject)
+    query = " ".join(query_parts)
+
+    # 召回教材内容
+    docs = await retrieve(query, category="TEXTBOOK", top_k=top_k)
+    if not docs:
+        return "", []
+
+    # 组装上下文
+    context_lines = ["【参考教材内容】"]
+    for i, doc in enumerate(docs, 1):
+        source = doc.get("source", "")
+        content = doc.get("content", "")
+        if source and content:
+            context_lines.append(f"{i}. {source}")
+            context_lines.append(f"   {content[:200]}...")  # 截取前200字
+
+    return "\n".join(context_lines), docs
+
+
+def _peizhi_shyw_lesson_prompt(requirement: str, opts: dict, textbook_context: str = "") -> str:
+    """培智学校 × 生活语文 专属教案 builder:紧扣教材、语文本位、集体课堂多课时、五段式分层。"""
+    stage = opts.get("stage", "")
+    semester = opts.get("semester", "")
+    sched = opts.get("schedule", "") or "35分钟"
+    klass = opts.get("classComposition", "")
+    try:
+        total_lessons = int(opts.get("totalLessons") or 1)
+    except (TypeError, ValueError):
+        total_lessons = 1
+    total_lessons = max(1, min(6, total_lessons))
+
+    ctx = (f"教学学段:{stage};学期:{semester};每课时时长:{sched};全部课时:{total_lessons}课时;"
+           f"班级构成:{klass}。\n")
+    rag_block = f"\n{textbook_context}\n" if textbook_context else ""
+    std = _PEIZHI_YUWEN_STANDARD.get(_peizhi_stage_key(stage), "")
+    std_block = f"\n【本学段课标目标(编写目标时须对齐)】\n{std}\n" if std else ""
+    rag_note = ("务必优先依据上方【参考教材内容】的课文原文、生字词编写:教材分析要摘录课文与生字词,"
+                "教学目标、重难点、教学过程都要紧扣该课教材内容;严禁脱离教材另编课文。") if textbook_context else \
+               ("未检索到教材原文时,请依据课题与年级,按培智生活语文教材的典型体例合理拟定课文与生字词,"
+                "并在教材分析中说明。")
+    head = (
+        f"你是培智学校生活语文资深备课教师,精通《培智学校义务教育生活语文课程标准(2016)》。"
+        f"请围绕课题「{requirement}」设计一份【面向集体课堂、覆盖全部 {total_lessons} 个课时】的完整生活语文教案。\n"
+        f"{ctx}{rag_block}{std_block}\n"
+        f"{rag_note}\n\n"
+        f"【设计理念(务必贯彻)】\n"
+        f"1. 语文教育本位:突出语文的工具性与实践性,不做成功能训练/康复脚本;生活情境服务于语言操练。\n"
+        f"2. 听说先行、读写跟进、多认少写:先听懂再说出、先认读后书写,会认的字不强求会写。\n"
+        f"3. 学情围绕\"要教什么\":分析学生就本课内容\"已经会什么/不会什么/主要困难/需要什么支持\","
+        f"不以障碍程度或智商代替教学学情。\n"
+        f"4. 分层是\"同一核心内容的差异化参与和表达方式\"(A/B/C 三层),不是让不同学生做难度不同的另一套任务;"
+        f"支持策略按\"学生困难→需要的支持→选择的资源\"配置,少而有效。\n"
+        f"5. 形成\"学情分析—教学设计—课堂观察—学习评价—更新学情\"闭环。\n\n"
+    )
+    body = (
+        f"【必须按以下十个板块依序输出,标题用【】包裹】\n"
+        f"一、【教材分析与课时安排】:①课文内容(摘自教材)②生字/词语/重点句式 ③本课在单元/册的地位与前后联系 "
+        f"④课标依据(对齐上方学段目标)⑤课型判断(课文/语文小天地/口语交际/写话与习作)与 {total_lessons} 个课时的"
+        f"课时序列规划(如课文:我会听→我会读→我会说→我会认·我会写→我会连),每课时标注听说读写指标。\n"
+        f"二、【学情分析(分层)】:围绕本课\"要教什么\",写已有基础/学习困难;再按 A/B/C 三层给出各层就本课内容的"
+        f"实际水平与支持需求(依本课实际水平分层,非按障碍程度)。\n"
+        f"三、【教学目标(分层)】:先总体目标(围绕听/说/读/写/沟通),再 A/B/C 三层目标,体现同一核心内容下"
+        f"差异化的参与与表达方式;可含 * 选择性目标。\n"
+        f"四、【教学重点与教学难点】:分别列重点、难点;并按\"困难→支持策略→资源配置\"说明重难点突破。\n"
+        f"五、【教学准备】:按\"少而有效\"列核心教具/情境材料/辅助工具/评价工具,并说明各自服务于什么学习需要。\n"
+        f"六、【分课时教学过程】:对第1至第{total_lessons}课时逐一展开,每课时先写\"教学主线(共性内容)\"与听说读写"
+        f"指标,再用五段式:情境导入→新授内容→课堂练习→课堂总结→作业布置;每个环节在共性主线后标注 A/B/C 三层"
+        f"差异化参与方式与教师支持策略(逐级递减:肢体辅助→动作提示→口语提示→独立),作业分层布置。\n"
+        f"七、【板书设计】:用文字描述板书布局(课题/生字区/词语区/句子区/图示区/分层目标提示)。\n"
+        f"八、【评价方式(分层)】:分层评价标准与具体指标(如认读正确率、主动表达次数、朗读流畅度),"
+        f"配课堂观察记录要点;以真实学习证据判断目标达成,坚持生活导向。\n"
+        f"九、【教学法建议】:结合本课列适用的情境教学/多感官/任务分析/游戏/示范模仿等方法与行为支持策略。\n"
+        f"十、【教学反思与后续调整】:预留目标达成、支持有效性、学情更新与下一课衔接的反思框架,形成闭环。\n\n"
+        f"{_FORMAT_RULE}"
+    )
+    return head + body
+
+
+def _teaching_prompt(task: str, requirement: str, opts: dict, textbook_context: str = "") -> str:
     """教学模块生成 prompt(训练方案/教案/课件/习题)。"""
-    field = opts.get("field", "")          # 教学领域
     subject = opts.get("subject", "")      # 教学学科
     scene = opts.get("scene", "")          # 教学场景
     stage = opts.get("stage", "")          # 教学学段
+    semester = opts.get("semester", "")    # 学期(春/秋)
     set_ = opts.get("specialEduType", "")  # 特教类型
     sched = opts.get("schedule", "")       # 课程安排
     klass = opts.get("classComposition", "")  # 班级构成(总/重/中/轻/正常)
     who = set_ or "特殊"
-    ctx = (f"特教类型:{set_};教学学段:{stage};教学学科:{subject};课程安排:{sched};"
-           f"教学领域:{field};教学场景:{scene};班级构成:{klass}。")
+    ctx = (f"特教类型:{set_};教学学段:{stage};学期:{semester};教学学科:{subject};课程安排:{sched};"
+           f"教学场景:{scene};班级构成:{klass}。")
+
+    # 如果有教材上下文,插入到 ctx 后
+    if textbook_context:
+        ctx += f"\n\n{textbook_context}\n"
     if task == "plan":
         disorders = "、".join(opts.get("disorderTypes") or []) or "特殊儿童"
         levels = "、".join(opts.get("disorderLevels") or []) or ""
@@ -106,7 +262,12 @@ def _teaching_prompt(task: str, requirement: str, opts: dict) -> str:
             f"十一、【泛化设计】:跨场景/人物/材料的泛化安排。\n"
             f"{_FORMAT_RULE}")
     if task == "lesson":
+        # 按"特教类型×学科"分派:培智×生活语文走专属 builder,其它组合走通用逻辑
+        if _is_peizhi_yuwen(opts):
+            return _peizhi_shyw_lesson_prompt(requirement, opts, textbook_context)
+        rag_note = "请优先参考上方【参考教材内容】编写教案,确保教学目标、重难点、教学过程与教材紧密结合。" if textbook_context else ""
         return (f"你是特殊教育备课专家。请面向「{who}」生成一份完整的分层教学教案。{ctx}要求:{requirement}\n"
+                f"{rag_note}\n"
                 f"{_LAYERED_SKELETON}"
                 f"请按【学情分析】【教学目标(分层)】【重难点】【教学准备(分层学具)】"
                 f"【教学过程(分步,标注各层差异化任务与辅助)】【评价方式(分层)】结构输出,务必包含学情分析。\n"
@@ -143,9 +304,8 @@ def _prompt_designer(task: str, requirement: str, opts: dict) -> str:
                 f"提示词须体现:微技能分解、高频回合试次(SD-反应-后果)、逐试次数据记录、行为塑造(提示渐褪/强化),"
                 f"剔除情感/拓展目标,只保留可观测可测量的行为目标。请只输出可直接使用的提示词正文。")
     ctx = (f"特教类型:{opts.get('specialEduType','')};教学学段:{opts.get('stage','')};"
-           f"教学学科:{opts.get('subject','')};课程安排:{opts.get('schedule','')};"
-           f"教学领域:{opts.get('field','')};教学场景:{opts.get('scene','')};"
-           f"班级构成:{opts.get('classComposition','')}。")
+           f"学期:{opts.get('semester','')};教学学科:{opts.get('subject','')};课程安排:{opts.get('schedule','')};"
+           f"教学场景:{opts.get('scene','')};班级构成:{opts.get('classComposition','')}。")
     kind = {"lesson": "教案", "courseware": "课件"}.get(task, "教学内容")
     extra = _LAYERED_SKELETON if task == "lesson" else ""
     return (f"你是特殊教育教学提示词工程师。请基于以下背景信息,为生成「{kind}」撰写一段结构清晰、"
@@ -217,6 +377,17 @@ async def invoke_teaching(payload: dict) -> dict:
     if task in ("plan", "lesson", "courseware", "exercise") and "requirement" in payload:
         opts = payload.get("options") or {}
         req = payload.get("requirement", "")
+
+        # 如果启用教材 RAG 且任务是教案,先召回教材内容
+        textbook_context = ""
+        textbook_sources = []
+        # 培智×生活语文教案:无条件强制召回教材(不依赖前端 useTextbookRag),top_k 提高至 5
+        force_rag = task == "lesson" and _is_peizhi_yuwen(opts)
+        if task == "lesson" and (opts.get("useTextbookRag") or force_rag):
+            top_k = 5 if force_rag else 3
+            textbook_context, textbook_sources = await _retrieve_textbook_context(req, opts, top_k=top_k)
+            logger.info(f"[RAG结果] 召回 {len(textbook_sources)} 条教材 (force={force_rag})")
+
         # mode=prompt:出"提示词";mode=optimize:优化教师初稿;否则生成正文
         if payload.get("mode") == "prompt":
             prompt = _prompt_designer(task, req, opts)
@@ -231,9 +402,21 @@ async def invoke_teaching(payload: dict) -> dict:
                 f"初稿:\n{req}\n优化稿:"
             )
         else:
-            prompt = _teaching_prompt(task, req, opts)
+            prompt = _teaching_prompt(task, req, opts, textbook_context)
         content = await invoke_and_report(llm, prompt, picked)
-        return {"content": content, "model": _model}
+
+        # 返回时附带教材来源
+        result = {"content": content, "model": _model}
+        if textbook_sources:
+            result["textbookSources"] = [
+                {
+                    "source": doc.get("source", ""),
+                    "content": doc.get("content", "")[:300],  # 前300字预览
+                    "score": doc.get("score", 0.0)
+                }
+                for doc in textbook_sources
+            ]
+        return result
 
     # 训练模块(旧):基于 IEP/教案
     disorder = payload.get("disorderType", "")

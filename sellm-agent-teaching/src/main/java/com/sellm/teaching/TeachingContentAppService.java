@@ -56,10 +56,15 @@ public class TeachingContentAppService {
         // 2. 脱敏 → Python → 还原
         String requirement = (req.getTitle() == null ? "" : req.getTitle() + "\n") + req.getRequirement();
         String content;
+        String textbookSourcesJson = null;
         try {
             AnonymizationResult anon = anonymizer.anonymize(requirement, safeNames(req.getSubjectNames()), List.of());
-            String ai = smartLayer.generateContent(type, anon.getAnonymizedText(), optionsJson);
-            content = anonymizer.restore(ai, anon.getRestoreMap());
+            var aiResp = smartLayer.generateContent(type, anon.getAnonymizedText(), optionsJson);
+            content = anonymizer.restore(aiResp.getContent(), anon.getRestoreMap());
+            // 保存教材来源(JSON序列化)
+            if (aiResp.getTextbookSources() != null && !aiResp.getTextbookSources().isEmpty()) {
+                textbookSourcesJson = writeJson(aiResp.getTextbookSources());
+            }
         } catch (AnonymizationException ae) {
             throw new BusinessException(ErrorCode.ANONYMIZATION_FAILED, "脱敏校验未通过,已阻断出网");
         } catch (SmartLayerException se) {
@@ -67,6 +72,7 @@ public class TeachingContentAppService {
         }
         c.setAiDraft(content);
         c.setContent(content);
+        c.setTextbookSources(textbookSourcesJson);
         repo.update(c);
         return c;
     }
@@ -91,7 +97,7 @@ public class TeachingContentAppService {
         }
         String optionsJson = writeJson(req.getOptions());
         return outbound(req.getRequirement(), req.getSubjectNames(),   // requirement 此处承载提示词
-            (safe) -> smartLayer.generateContent(type, safe, optionsJson));
+            (safe) -> smartLayer.generateContent(type, safe, optionsJson).getContent());
     }
 
     /** 功能2:优化教师上传的初稿(按修改意见优化润色+排版)并直接落库 FINALIZED 归档。 */
@@ -126,6 +132,7 @@ public class TeachingContentAppService {
         c.setAiDraft(optimized);
         c.setContent(optimized);
         c.setStatus("FINALIZED");
+        c.setTextbookSources(null);  // 优化模式不含教材来源
         return repo.save(c);
     }
 

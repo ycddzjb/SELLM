@@ -1,11 +1,13 @@
 package com.sellm.gateway;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.HttpStatus;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
@@ -22,17 +24,19 @@ public class RateLimitGatewayFilter implements GlobalFilter, Ordered {
         + "if c == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end "
         + "return c", Long.class);
 
+    // Redis 可选:local profile 未启用 Redis 时为 null,限流自动跳过(fail-open)。
+    @Nullable
     private final ReactiveStringRedisTemplate redis;
     private final RateLimitProperties props;
 
-    public RateLimitGatewayFilter(ReactiveStringRedisTemplate redis, RateLimitProperties props) {
+    public RateLimitGatewayFilter(@Autowired(required = false) ReactiveStringRedisTemplate redis, RateLimitProperties props) {
         this.redis = redis;
         this.props = props;
     }
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-        if (!props.isEnabled()) {
+        if (!props.isEnabled() || redis == null) {
             return chain.filter(exchange);
         }
         String id = resolveKey(exchange);

@@ -36,6 +36,22 @@
         <span>{{ view.title }} · {{ typeLabel(view.contentType) }}</span>
         <el-tag type="success">已归档</el-tag>
       </div>
+
+      <!-- 教材来源(如果有) -->
+      <template v-if="view.textbookSources && view.textbookSources.length">
+        <el-divider>参考教材</el-divider>
+        <div style="background:#fef9f5;border:1px solid #e7e1d7;border-radius:4px;padding:12px;margin-bottom:16px">
+          <div v-for="(src, idx) in view.textbookSources" :key="idx" style="margin-bottom:8px;padding-bottom:8px;border-bottom:1px dashed #e7e1d7">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+              <el-tag size="small" type="warning" effect="plain">教材</el-tag>
+              <span style="font-weight:500;color:#1f2421">{{ src.source }}</span>
+              <span style="color:#999;font-size:12px">相关度: {{ (src.score * 100).toFixed(0) }}%</span>
+            </div>
+            <div style="color:#5c635d;font-size:13px;line-height:1.6;padding-left:8px">{{ src.content }}</div>
+          </div>
+        </div>
+      </template>
+
       <pre class="box">{{ viewText(view) }}</pre>
     </el-card>
   </div>
@@ -60,7 +76,7 @@ const authorOrg = (uid) => {
   return orgId ? (orgMap.value[orgId] || ('机构#' + orgId)) : '—'
 }
 const view = ref(null)
-const TYPE_LABELS = { PLAN: '训练方案', LESSON: '教学方案', COURSEWARE: '课件', EXERCISE: '课后练习' }
+const TYPE_LABELS = { PLAN: '训练方案', LESSON: '教学方案', COURSEWARE: '课件', EXERCISE: '专项训练' }
 const typeLabel = (t) => TYPE_LABELS[t] || t
 
 // 课件存的是 PPT 结构 JSON,查看时展示页标题概览;教案等展示正文

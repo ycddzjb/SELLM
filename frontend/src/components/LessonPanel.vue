@@ -13,8 +13,14 @@
           </el-select>
         </el-form-item>
         <el-form-item label="教学学段">
-          <el-select v-model="form.stage" filterable allow-create clearable placeholder="可选可输入" style="width:220px">
-            <el-option v-for="s in TEACHING_STAGES" :key="s.label" :label="s.label" :value="s.label" />
+          <el-select v-model="form.stage" filterable allow-create clearable
+                     :placeholder="form.specialEduType ? '按特教类型推荐,可选可输入' : '可选可输入'" style="width:220px">
+            <el-option v-for="s in stageOptions" :key="s" :label="s" :value="s" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="学期">
+          <el-select v-model="form.semester" clearable placeholder="选择学期" style="width:220px">
+            <el-option v-for="s in SEMESTERS" :key="s.label" :label="s.label" :value="s.label" />
           </el-select>
         </el-form-item>
         <el-form-item label="教学学科">
@@ -24,12 +30,11 @@
           </el-select>
         </el-form-item>
         <el-form-item label="课程安排">
-          <el-input v-model="form.schedule" placeholder="20分钟" style="width:220px" />
+          <el-input v-model="form.schedule" placeholder="每课时时长,如35分钟" style="width:220px" />
         </el-form-item>
-        <el-form-item label="教学领域">
-          <el-select v-model="form.field" filterable allow-create clearable placeholder="可选可输入" style="width:220px">
-            <el-option v-for="f in TEACHING_FIELDS" :key="f.code" :label="f.label" :value="f.label" />
-          </el-select>
+        <el-form-item label="全部课时">
+          <el-input-number v-model="form.totalLessons" :min="1" :max="6" controls-position="right" style="width:120px" />
+          <span style="color:#999;font-size:12px;margin-left:8px">生成覆盖全部 {{ form.totalLessons }} 个课时的完整教案</span>
         </el-form-item>
         <el-form-item label="教学场景">
           <el-select v-model="form.scene" clearable placeholder="选择" style="width:220px">
@@ -109,7 +114,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { TEACHING_FIELDS, TEACHING_SUBJECTS, TEACHING_STAGES, TEACHING_SCENES, SPECIAL_EDU_TYPES, SUBJECT_BY_SPECIAL_EDU } from '../api/teachingMeta'
+import { TEACHING_SUBJECTS, TEACHING_SCENES, SPECIAL_EDU_TYPES, SUBJECT_BY_SPECIAL_EDU, STAGE_BY_SPECIAL_EDU, SEMESTERS } from '../api/teachingMeta'
 import { draftContentGen, draftCourseware, finalizeNew, listContents, deleteContent, optimizeAndSave } from '../api/teaching'
 import mammoth from 'mammoth'
 import { exportWord } from '../utils/exporter'
@@ -121,7 +126,8 @@ const TYPE_LABELS = { PLAN: '训练方案', LESSON: '教学方案' }
 const typeLabel = computed(() => TYPE_LABELS[props.type] || '内容')
 
 const form = reactive({
-  title: '', specialEduType: '', stage: '', subject: '', schedule: '', field: '', scene: '',
+  title: '', specialEduType: '', stage: '', semester: '', subject: '', schedule: '', scene: '',
+  totalLessons: 3,
   total: null, severe: null, moderate: null, mild: null, normal: null
 })
 // 教学学科候选:选了特教类型则取该类型适配学科,否则用通用学科全集(下拉 allow-create 仍可手输)
@@ -129,10 +135,12 @@ const subjectOptions = computed(() => {
   const mapped = SUBJECT_BY_SPECIAL_EDU[form.specialEduType]
   return (mapped && mapped.length) ? mapped : TEACHING_SUBJECTS.map(s => s.label)
 })
-// 切换特教类型:若当前学科不在新类型的适配清单里则清空,避免残留不匹配学科
+// 教学学段候选:按特教类型联动(学前=学前;职业=职高一~三;其余=一~九年级);未选类型时空,下拉 allow-create 仍可手输
+const stageOptions = computed(() => STAGE_BY_SPECIAL_EDU[form.specialEduType] || [])
+// 切换特教类型:若当前学科/学段不在新类型的适配清单里则清空,避免残留不匹配项
 function onSpecialEduTypeChange() {
-  const opts = subjectOptions.value
-  if (form.subject && !opts.includes(form.subject)) form.subject = ''
+  if (form.subject && !subjectOptions.value.includes(form.subject)) form.subject = ''
+  if (form.stage && !stageOptions.value.includes(form.stage)) form.stage = ''
 }
 
 const draft = ref(null)        // 正文草稿(可编辑,不落库)
@@ -175,8 +183,9 @@ function classComposition() {
 
 function buildOptions() {
   return {
-    specialEduType: form.specialEduType, stage: form.stage, subject: form.subject,
-    schedule: form.schedule || '20分钟', field: form.field, scene: form.scene,
+    specialEduType: form.specialEduType, stage: form.stage, semester: form.semester,
+    subject: form.subject, schedule: form.schedule || '20分钟', scene: form.scene,
+    totalLessons: form.totalLessons || 1,
     classComposition: classComposition()
   }
 }
@@ -187,9 +196,10 @@ function backgroundText() {
   if (form.title) parts.push(`教学主题:${form.title}`)
   if (form.specialEduType) parts.push(`特教类型:${form.specialEduType}`)
   if (form.stage) parts.push(`教学学段:${form.stage}`)
+  if (form.semester) parts.push(`学期:${form.semester}`)
   if (form.subject) parts.push(`教学学科:${form.subject}`)
   parts.push(`课程安排:${form.schedule || '20分钟'}`)
-  if (form.field) parts.push(`教学领域:${form.field}`)
+  parts.push(`全部课时:${form.totalLessons || 1}课时`)
   if (form.scene) parts.push(`教学场景:${form.scene}`)
   parts.push(`班级构成:${classComposition()}`)
   return parts.join(';')
@@ -204,7 +214,7 @@ function basicInfoHeader() {
   if (n(form.mild)) deg.push(`轻度${form.mild}`)
   if (n(form.normal)) deg.push(`正常${form.normal}`)
   return [
-    `【课题名称】${form.title || ''}  【学科】${form.subject || ''}  【年级】${form.stage || ''}  【课时】${form.schedule || '20分钟'}`,
+    `【课题名称】${form.title || ''}  【学科】${form.subject || ''}  【年级】${form.stage || ''}  【学期】${form.semester || ''}  【课时】${form.schedule || '20分钟'}`,
     `【授课对象】障碍类型 ${form.specialEduType || ''}  程度 ${deg.join('、') || ''}  人数 ${n(form.total) || ''}`,
     `【授课教师】${auth.username || ''}`,
     ''

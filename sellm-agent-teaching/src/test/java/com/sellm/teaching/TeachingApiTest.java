@@ -52,10 +52,12 @@ class TeachingApiTest {
             lastIep.set(iepContentOrPlan);
             return "[AI 生成] " + task + " 文本";
         }
-        @Override public String generateContent(String contentType, String requirement, String optionsJson) {
+        @Override public com.sellm.teaching.dto.TeachingGenerateResponse generateContent(String contentType, String requirement, String optionsJson) {
             if (throwError) throw new SmartLayerException("down");
             lastIep.set(requirement);
-            return "[AI 生成] " + contentType + " 文本";
+            var resp = new com.sellm.teaching.dto.TeachingGenerateResponse();
+            resp.setContent("[AI 生成] " + contentType + " 文本");
+            return resp;
         }
     }
 

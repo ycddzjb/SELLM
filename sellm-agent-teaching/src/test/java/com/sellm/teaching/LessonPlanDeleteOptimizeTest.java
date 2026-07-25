@@ -49,8 +49,10 @@ class LessonPlanDeleteOptimizeTest {
             lastTask = task; lastContent = iepContentOrPlan;
             return "[AI 优化] " + task + " 文本";
         }
-        @Override public String generateContent(String contentType, String requirement, String optionsJson) {
-            return "[AI] " + contentType;
+        @Override public com.sellm.teaching.dto.TeachingGenerateResponse generateContent(String contentType, String requirement, String optionsJson) {
+            var resp = new com.sellm.teaching.dto.TeachingGenerateResponse();
+            resp.setContent("[AI] " + contentType);
+            return resp;
         }
     }
 

@@ -42,3 +42,22 @@ miniprogram/project.private.config.json
 
 # Git worktree (隔离开发工作区)
 dev_workspace/
+
+# 运行时产物:进程 pid / 后台输出 / 日志目录
+*.pid
+nohup.out
+logs/
+
+# 本地 profile 覆盖(各人本地,可能含密钥)
+**/application-local.yml
+
+# RAG 教材源 PDF/压缩包(体积大,不入库;按需本地放置)
+RAG/
+
+# RAG 调试产物 / ingest 导出 / 检索测试输出
+ai-smart-layer/test_output/
+ai-smart-layer/rag_*.json
+
+# 教案设计参考资料(课标/优化策略/样例,设计输入素材,不入库)
+*.docx
+/sample_plan.md
