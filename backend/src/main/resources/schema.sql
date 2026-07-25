@@ -157,6 +157,30 @@ CREATE TABLE IF NOT EXISTS teacher_class (
     PRIMARY KEY (teacher_user_id, class_id)
 );
 
+-- (教案自动学情 P1.1:任课安排。teacher_class 只表达归属,此表加学科+学期粒度:
+--  "某教师本学年某学期教某班某学科",供教案生成据教师+学科+学期自动解析所教班级)
+CREATE TABLE IF NOT EXISTS teaching_assignment (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    teacher_user_id BIGINT NOT NULL,
+    class_id        BIGINT NOT NULL,
+    subject         VARCHAR(64) NOT NULL,   -- 学科(如 生活语文)
+    school_year     VARCHAR(16),            -- 学年(如 2026)
+    semester        VARCHAR(8),             -- 学期(上/下)
+    org_id          BIGINT NOT NULL,        -- 冗余机构,行级权限用
+    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- (教案自动学情 P1.2:班级花名册。child 无 class_id,此表建立班级↔学生归属,
+--  带学年/学期以支持学生跨学期换班的历史)
+CREATE TABLE IF NOT EXISTS class_student (
+    id           BIGINT PRIMARY KEY AUTO_INCREMENT,
+    class_id     BIGINT NOT NULL,
+    child_id     BIGINT NOT NULL,
+    school_year  VARCHAR(16),
+    semester     VARCHAR(8),
+    created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- (阶段 C 追加 parent_profile 表:家长扩展信息 + 待建儿童暂存,姓名加密)
 CREATE TABLE IF NOT EXISTS parent_profile (
     user_id              BIGINT PRIMARY KEY,

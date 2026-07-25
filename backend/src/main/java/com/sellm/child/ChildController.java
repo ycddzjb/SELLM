@@ -3,7 +3,6 @@ package com.sellm.child;
 import com.sellm.child.dto.ChildRequest;
 import com.sellm.child.dto.ChildResponse;
 import com.sellm.child.dto.ChildAnonProfileResponse;
-import com.sellm.anonymizer.Anonymizer;
 import com.sellm.common.BusinessException;
 import com.sellm.common.AssessmentPurpose;
 import com.sellm.common.ErrorCode;
@@ -27,15 +26,15 @@ public class ChildController {
     private final CurrentUser currentUser;
     private final AccessGuard accessGuard;
     private final ScaleRepository scaleRepository;
-    private final Anonymizer anonymizer;
+    private final ChildAnonProfileService anonProfileService;
 
     public ChildController(ChildRepository repository, CurrentUser currentUser, AccessGuard accessGuard,
-                           ScaleRepository scaleRepository, Anonymizer anonymizer) {
+                           ScaleRepository scaleRepository, ChildAnonProfileService anonProfileService) {
         this.repository = repository;
         this.currentUser = currentUser;
         this.accessGuard = accessGuard;
         this.scaleRepository = scaleRepository;
-        this.anonymizer = anonymizer;
+        this.anonProfileService = anonProfileService;
     }
 
     @PostMapping
@@ -164,23 +163,7 @@ public class ChildController {
      * 任一字段脱敏校验未通过(残留 PII)→ AnonymizationException 上抛,硬阻断不出网。
      */
     private ChildAnonProfileResponse toAnonProfile(Child c) {
-        String name = c.getName();
-        List<String> names = (name == null || name.isBlank()) ? List.of() : List.of(name);
-        return new ChildAnonProfileResponse(
-            "[儿童" + c.getId() + "]",
-            c.getDisorderType(),
-            scrub(c.getBaselineSummary(), names),
-            scrub(c.getAnnualIepSummary(), names),
-            scrub(c.getMonthlyGoal(), names),
-            scrub(c.getInterventionProgress(), names));
-    }
-
-    /** 对单个自由文本字段脱敏(空值直接返回);残留 PII 抛 AnonymizationException 硬阻断。 */
-    private String scrub(String text, List<String> names) {
-        if (text == null || text.isBlank()) {
-            return text;
-        }
-        return anonymizer.anonymize(text, names, List.of()).getAnonymizedText();
+        return anonProfileService.build(c);
     }
 
     /** 把请求里的扩展字段装配到 Child(create/update 复用)。 */

@@ -19,7 +19,7 @@ spring:
         - id: agent-assessment
           uri: lb://agent-assessment
           predicates:
-            - Path=/api/auth/**,/api/orgs/**,/api/classes/**,/api/children/**,/api/scales/**,/api/diagnoses/**,/api/reports/**,/api/ieps/**,/api/family-ieps/**,/api/assessments/**,/api/training-cycles/**,/api/users/**,/api/admin/**
+            - Path=/api/auth/**,/api/orgs/**,/api/classes/**,/api/teaching-assignments/**,/api/children/**,/api/scales/**,/api/diagnoses/**,/api/reports/**,/api/ieps/**,/api/family-ieps/**,/api/assessments/**,/api/training-cycles/**,/api/users/**,/api/admin/**
         - id: agent-teaching
           uri: lb://agent-teaching
           predicates:

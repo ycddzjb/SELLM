@@ -25,13 +25,16 @@ public class ClazzController {
     private final CurrentUser currentUser;
     private final TeacherClassMapper teacherClassMapper;
     private final UserRepository userRepository;
+    private final ClassProfileService classProfileService;
 
     public ClazzController(ClazzRepository repository, CurrentUser currentUser,
-                           TeacherClassMapper teacherClassMapper, UserRepository userRepository) {
+                           TeacherClassMapper teacherClassMapper, UserRepository userRepository,
+                           ClassProfileService classProfileService) {
         this.repository = repository;
         this.currentUser = currentUser;
         this.teacherClassMapper = teacherClassMapper;
         this.userRepository = userRepository;
+        this.classProfileService = classProfileService;
     }
 
     /** 公开:某班级下的老师选项(注册页选审核老师用,免登录;仅 id+username)。 */
@@ -99,6 +102,24 @@ public class ClazzController {
         checkOrgAccess(me, existing);
         repository.deleteById(id);
         return Result.ok(null);
+    }
+
+    /**
+     * 班级学情快照(脱敏聚合):人数构成 + 各生脱敏画像。供教案生成自动带入班级学情。
+     * 行级权限同班级操作:本机构管理员/教师可读,他机构 403;超管放行。
+     */
+    @GetMapping("/{id}/class-profile")
+    public Result<com.sellm.clazz.dto.ClassProfileResponse> classProfile(
+            @PathVariable Long id,
+            @RequestParam(required = false) String schoolYear,
+            @RequestParam(required = false) String semester) {
+        AuthPrincipal me = currentUser.require();
+        Clazz clazz = repository.findById(id);
+        if (clazz == null) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT, "班级不存在");
+        }
+        checkOrgAccess(me, clazz);   // 越权 → 403
+        return Result.ok(classProfileService.build(clazz, schoolYear, semester));
     }
 
     /** 行级:管理员只能操作本机构班级;超管放行任意。 */

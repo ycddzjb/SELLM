@@ -12,26 +12,33 @@ package com.sellm.child.dto;
 public class ChildAnonProfileResponse {
     private final String subjectRef;          // 占位标识,如 [儿童123]
     private final String disorderType;        // 障碍类型(非 PII)
+    private final String disorderLevel;       // 障碍等级(非 PII)
     private final String baselineSummary;     // 已脱敏
     private final String annualIepSummary;    // 已脱敏
     private final String monthlyGoal;         // 已脱敏
     private final String interventionProgress;// 已脱敏
+    private final String dimensions;          // 已脱敏:最新诊断结构化维度 JSON(能力等级|障碍|缺陷)
 
-    public ChildAnonProfileResponse(String subjectRef, String disorderType,
+    public ChildAnonProfileResponse(String subjectRef, String disorderType, String disorderLevel,
                                     String baselineSummary, String annualIepSummary,
-                                    String monthlyGoal, String interventionProgress) {
+                                    String monthlyGoal, String interventionProgress,
+                                    String dimensions) {
         this.subjectRef = subjectRef;
         this.disorderType = disorderType;
+        this.disorderLevel = disorderLevel;
         this.baselineSummary = baselineSummary;
         this.annualIepSummary = annualIepSummary;
         this.monthlyGoal = monthlyGoal;
         this.interventionProgress = interventionProgress;
+        this.dimensions = dimensions;
     }
 
     public String getSubjectRef() { return subjectRef; }
     public String getDisorderType() { return disorderType; }
+    public String getDisorderLevel() { return disorderLevel; }
     public String getBaselineSummary() { return baselineSummary; }
     public String getAnnualIepSummary() { return annualIepSummary; }
     public String getMonthlyGoal() { return monthlyGoal; }
     public String getInterventionProgress() { return interventionProgress; }
+    public String getDimensions() { return dimensions; }
 }
