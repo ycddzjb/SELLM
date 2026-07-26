@@ -59,6 +59,12 @@
         ORDER BY p.user_id
     </select>
 
+    <select id="findChildIdsByClassId" parameterType="long" resultType="long">
+        SELECT child_id FROM parent_profile
+        WHERE class_id = #{classId} AND child_id IS NOT NULL
+        ORDER BY child_id
+    </select>
+
     <select id="findPendingByTeacher" parameterType="long" resultMap="profileRowMap">
         SELECT p.user_id, u.username, u.status,
                p.name_enc, p.relationship, p.assigned_teacher_id,

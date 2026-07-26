@@ -19,4 +19,7 @@ public interface ParentProfileMapper {
 
     /** 分派给某老师且 app_user 状态为 PENDING 的家长(老师待审列表)。 */
     List<Map<String, Object>> findPendingByTeacher(@Param("teacherId") Long teacherId);
+
+    /** 某班级下已关联儿童档案的 child_id(一键回填名册用;仅 child_id 非空)。 */
+    List<Long> findChildIdsByClassId(@Param("classId") Long classId);
 }

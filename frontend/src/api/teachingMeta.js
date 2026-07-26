@@ -101,8 +101,8 @@ export const STAGE_BY_SPECIAL_EDU = {
 
 // 学期(所有特教类型均显示)
 export const SEMESTERS = [
-  { label: '春学期' },
-  { label: '秋学期' }
+  { label: '上' },
+  { label: '下' }
 ]
 
 // ── 训练方案专属(微技能密集干预)──

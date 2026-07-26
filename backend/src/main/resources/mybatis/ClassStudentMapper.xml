@@ -16,6 +16,20 @@
         ORDER BY child_id
     </select>
 
+    <select id="existsInClass" resultType="int">
+        SELECT COUNT(*) FROM class_student
+        WHERE class_id = #{classId} AND child_id = #{childId}
+        <if test="schoolYear != null and schoolYear != ''">AND school_year = #{schoolYear}</if>
+        <if test="semester != null and semester != ''">AND semester = #{semester}</if>
+    </select>
+
+    <delete id="deleteOne">
+        DELETE FROM class_student
+        WHERE class_id = #{classId} AND child_id = #{childId}
+        <if test="schoolYear != null and schoolYear != ''">AND school_year = #{schoolYear}</if>
+        <if test="semester != null and semester != ''">AND semester = #{semester}</if>
+    </delete>
+
     <delete id="deleteByClass">
         DELETE FROM class_student WHERE class_id = #{classId}
     </delete>

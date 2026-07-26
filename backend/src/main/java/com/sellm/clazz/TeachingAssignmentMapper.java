@@ -20,5 +20,8 @@ public interface TeachingAssignmentMapper {
                                             @Param("schoolYear") String schoolYear,
                                             @Param("semester") String semester);
 
+    /** 按班级查全部任课安排(班级管理页维护用)。 */
+    List<Map<String, Object>> findByClass(@Param("classId") Long classId);
+
     void deleteById(@Param("id") Long id);
 }

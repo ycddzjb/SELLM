@@ -44,6 +44,15 @@ public class TeachingAssignmentRepository {
         return list;
     }
 
+    /** 按班级查全部任课安排。 */
+    public List<TeachingAssignment> findByClass(Long classId) {
+        List<TeachingAssignment> list = new ArrayList<>();
+        for (Map<String, Object> row : mapper.findByClass(classId)) {
+            list.add(toEntity(row));
+        }
+        return list;
+    }
+
     public boolean deleteById(Long id) {
         if (mapper.findById(id) == null) {
             return false;

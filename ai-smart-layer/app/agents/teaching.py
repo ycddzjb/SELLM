@@ -139,11 +139,49 @@ async def _retrieve_textbook_context(requirement: str, opts: dict, top_k: int = 
     return "\n".join(context_lines), docs
 
 
+def _format_class_profile(profile: dict) -> str:
+    """把前端透传的脱敏班级学情快照转为可读文本块(供 prompt 注入)。无有效数据返回空串。
+    快照结构:{composition:{total,severe,moderate,mild,other}, students:[{disorderType,disorderLevel,dimensions,...}]}
+    均为脱敏聚合,不含明文姓名。"""
+    if not isinstance(profile, dict):
+        return ""
+    comp = profile.get("composition") or {}
+    students = profile.get("students") or []
+    total = comp.get("total") or 0
+    if not total and not students:
+        return ""
+    lines = ["【本班真实学情(脱敏,据班级花名册)】"]
+    lines.append(
+        f"班级人数构成:共{total}人(重度{comp.get('severe',0)}/中度{comp.get('moderate',0)}/"
+        f"轻度{comp.get('mild',0)}/其它未分级{comp.get('other',0)})。"
+    )
+    # 逐生脱敏画像(障碍类型/等级 + 诊断维度摘要),供 A/B/C 分层依据真实水平而非凭空虚构
+    shown = 0
+    for s in students:
+        if not isinstance(s, dict):
+            continue
+        ref = s.get("subjectRef", "")
+        dt = s.get("disorderType", "") or ""
+        dl = s.get("disorderLevel", "") or ""
+        dims = s.get("dimensions", "") or ""
+        base = s.get("baselineSummary", "") or ""
+        parts = [p for p in [dt, dl] if p]
+        line = f"- {ref} {('/'.join(parts))}".rstrip()
+        if base:
+            line += f";基线:{base}"
+        if dims:
+            line += f";能力维度:{dims[:200]}"
+        lines.append(line)
+        shown += 1
+    if shown == 0 and total:
+        lines.append("(仅有人数构成,无个体画像数据)")
+    return "\n".join(lines) + "\n"
+
+
 def _peizhi_shyw_lesson_prompt(requirement: str, opts: dict, textbook_context: str = "") -> str:
     """培智学校 × 生活语文 专属教案 builder:紧扣教材、语文本位、集体课堂多课时、五段式分层。"""
     stage = opts.get("stage", "")
     semester = opts.get("semester", "")
-    sched = opts.get("schedule", "") or "35分钟"
     klass = opts.get("classComposition", "")
     try:
         total_lessons = int(opts.get("totalLessons") or 1)
@@ -151,8 +189,11 @@ def _peizhi_shyw_lesson_prompt(requirement: str, opts: dict, textbook_context: s
         total_lessons = 1
     total_lessons = max(1, min(6, total_lessons))
 
-    ctx = (f"教学学段:{stage};学期:{semester};每课时时长:{sched};全部课时:{total_lessons}课时;"
+    ctx = (f"教学学段:{stage};学期:{semester};全部课时:{total_lessons}课时;"
            f"班级构成:{klass}。\n")
+    # 真实班级学情快照(前端据花名册透传,脱敏聚合);有则注入并要求学情分析据此编写
+    profile_block = _format_class_profile(opts.get("classProfile"))
+    profile_block = f"\n{profile_block}" if profile_block else ""
     rag_block = f"\n{textbook_context}\n" if textbook_context else ""
     std = _PEIZHI_YUWEN_STANDARD.get(_peizhi_stage_key(stage), "")
     std_block = f"\n【本学段课标目标(编写目标时须对齐)】\n{std}\n" if std else ""
@@ -163,7 +204,7 @@ def _peizhi_shyw_lesson_prompt(requirement: str, opts: dict, textbook_context: s
     head = (
         f"你是培智学校生活语文资深备课教师,精通《培智学校义务教育生活语文课程标准(2016)》。"
         f"请围绕课题「{requirement}」设计一份【面向集体课堂、覆盖全部 {total_lessons} 个课时】的完整生活语文教案。\n"
-        f"{ctx}{rag_block}{std_block}\n"
+        f"{ctx}{profile_block}{rag_block}{std_block}\n"
         f"{rag_note}\n\n"
         f"【设计理念(务必贯彻)】\n"
         f"1. 语文教育本位:突出语文的工具性与实践性,不做成功能训练/康复脚本;生活情境服务于语言操练。\n"
@@ -180,7 +221,8 @@ def _peizhi_shyw_lesson_prompt(requirement: str, opts: dict, textbook_context: s
         f"④课标依据(对齐上方学段目标)⑤课型判断(课文/语文小天地/口语交际/写话与习作)与 {total_lessons} 个课时的"
         f"课时序列规划(如课文:我会听→我会读→我会说→我会认·我会写→我会连),每课时标注听说读写指标。\n"
         f"二、【学情分析(分层)】:围绕本课\"要教什么\",写已有基础/学习困难;再按 A/B/C 三层给出各层就本课内容的"
-        f"实际水平与支持需求(依本课实际水平分层,非按障碍程度)。\n"
+        f"实际水平与支持需求(依本课实际水平分层,非按障碍程度)。"
+        f"{'若上方提供了【本班真实学情】,务必据其人数构成与各生画像编写分层与支持需求,勿凭空虚构学生。' if profile_block else ''}\n"
         f"三、【教学目标(分层)】:先总体目标(围绕听/说/读/写/沟通),再 A/B/C 三层目标,体现同一核心内容下"
         f"差异化的参与与表达方式;可含 * 选择性目标。\n"
         f"四、【教学重点与教学难点】:分别列重点、难点;并按\"困难→支持策略→资源配置\"说明重难点突破。\n"

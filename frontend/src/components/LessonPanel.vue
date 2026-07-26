@@ -24,13 +24,16 @@
           </el-select>
         </el-form-item>
         <el-form-item label="教学学科">
-          <el-select v-model="form.subject" filterable allow-create clearable
+          <el-select v-model="form.subject" filterable allow-create clearable @change="resolveClass"
                      :placeholder="form.specialEduType ? '按特教类型推荐,可选可输入' : '可选可输入'" style="width:220px">
             <el-option v-for="s in subjectOptions" :key="s" :label="s" :value="s" />
           </el-select>
         </el-form-item>
-        <el-form-item label="课程安排">
-          <el-input v-model="form.schedule" placeholder="每课时时长,如35分钟" style="width:220px" />
+        <!-- 自动解析到多个任课班级时,让教师选定;单班自动选中,0 班回退手填 -->
+        <el-form-item v-if="classOptions.length > 1" label="教学班级">
+          <el-select v-model="form.classId" placeholder="选择班级" style="width:220px" @change="loadClassProfile">
+            <el-option v-for="c in classOptions" :key="c.classId" :label="c.className || ('班级'+c.classId)" :value="c.classId" />
+          </el-select>
         </el-form-item>
         <el-form-item label="全部课时">
           <el-input-number v-model="form.totalLessons" :min="1" :max="6" controls-position="right" style="width:120px" />
@@ -43,6 +46,7 @@
         </el-form-item>
         <el-form-item label="班级人数">
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <span v-if="profileHint" style="width:100%;color:#67c23a;font-size:12px">{{ profileHint }}</span>
             <span>总人数 <el-input-number v-model="form.total" :min="0" :max="100" size="small" controls-position="right" style="width:96px" /></span>
             <span>重度 <el-input-number v-model="form.severe" :min="0" :max="100" size="small" controls-position="right" style="width:90px" /></span>
             <span>中度 <el-input-number v-model="form.moderate" :min="0" :max="100" size="small" controls-position="right" style="width:90px" /></span>
@@ -116,6 +120,8 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { TEACHING_SUBJECTS, TEACHING_SCENES, SPECIAL_EDU_TYPES, SUBJECT_BY_SPECIAL_EDU, STAGE_BY_SPECIAL_EDU, SEMESTERS } from '../api/teachingMeta'
 import { draftContentGen, draftCourseware, finalizeNew, listContents, deleteContent, optimizeAndSave } from '../api/teaching'
+import { myAssignments } from '../api/teachingAssignments'
+import { classProfile } from '../api/classes'
 import mammoth from 'mammoth'
 import { exportWord } from '../utils/exporter'
 import { useAuthStore } from '../stores/auth'
@@ -126,10 +132,14 @@ const TYPE_LABELS = { PLAN: '训练方案', LESSON: '教学方案' }
 const typeLabel = computed(() => TYPE_LABELS[props.type] || '内容')
 
 const form = reactive({
-  title: '', specialEduType: '', stage: '', semester: '', subject: '', schedule: '', scene: '',
-  totalLessons: 3,
+  title: '', specialEduType: '', stage: '', semester: '', subject: '', scene: '',
+  totalLessons: 3, classId: null,
   total: null, severe: null, moderate: null, mild: null, normal: null
 })
+// 自动解析到的任课班级候选 + 拉取的脱敏班级学情快照
+const classOptions = ref([])
+const classProfileSnapshot = ref(null)
+const profileHint = ref('')
 // 教学学科候选:选了特教类型则取该类型适配学科,否则用通用学科全集(下拉 allow-create 仍可手输)
 const subjectOptions = computed(() => {
   const mapped = SUBJECT_BY_SPECIAL_EDU[form.specialEduType]
@@ -141,6 +151,61 @@ const stageOptions = computed(() => STAGE_BY_SPECIAL_EDU[form.specialEduType] ||
 function onSpecialEduTypeChange() {
   if (form.subject && !subjectOptions.value.includes(form.subject)) form.subject = ''
   if (form.stage && !stageOptions.value.includes(form.stage)) form.stage = ''
+  resetClassResolution()
+  resolveClass()
+}
+
+// 当前学年/学期(按日期推断:9月起~次年1月=上学期,2~8月=下学期;学年取秋季所在年)
+function currentYearSemester() {
+  const d = new Date()
+  const m = d.getMonth() + 1
+  const semester = (m >= 9 || m === 1) ? '上' : '下'
+  const schoolYear = String(m >= 9 ? d.getFullYear() : d.getFullYear() - 1)
+  return { schoolYear, semester }
+}
+
+function resetClassResolution() {
+  classOptions.value = []
+  classProfileSnapshot.value = null
+  profileHint.value = ''
+  form.classId = null
+}
+
+// 选定学科后:据「教师+学科+当前学期」解析所教班级。1 个自动选中并拉学情;多个待教师选;0 个回退手填。
+async function resolveClass() {
+  resetClassResolution()
+  if (!form.subject) return
+  const { schoolYear, semester } = currentYearSemester()
+  // 学期表单值(上/下)优先于日期推断
+  const sem = form.semester || semester
+  try {
+    const list = await myAssignments({ subject: form.subject, schoolYear, semester: sem })
+    classOptions.value = list || []
+    if (classOptions.value.length === 1) {
+      form.classId = classOptions.value[0].classId
+      await loadClassProfile()
+    }
+  } catch (e) { /* 无任课安排则静默回退手填 */ }
+}
+
+// 拉取班级脱敏学情快照,自动回填人数框(教师仍可覆盖)
+async function loadClassProfile() {
+  if (!form.classId) return
+  const { schoolYear, semester } = currentYearSemester()
+  const sem = form.semester || semester
+  try {
+    const snap = await classProfile(form.classId, { schoolYear, semester: sem })
+    classProfileSnapshot.value = snap
+    const c = snap && snap.composition
+    if (c) {
+      form.total = c.total
+      form.severe = c.severe
+      form.moderate = c.moderate
+      form.mild = c.mild
+      form.normal = c.other   // other=未分级,归入"正常"框
+      profileHint.value = `已按班级花名册自动带入学情(共${c.total}人),可手动调整`
+    }
+  } catch (e) { /* 无学情快照则保持手填 */ }
 }
 
 const draft = ref(null)        // 正文草稿(可编辑,不落库)
@@ -184,9 +249,11 @@ function classComposition() {
 function buildOptions() {
   return {
     specialEduType: form.specialEduType, stage: form.stage, semester: form.semester,
-    subject: form.subject, schedule: form.schedule || '20分钟', scene: form.scene,
+    subject: form.subject, scene: form.scene,
     totalLessons: form.totalLessons || 1,
-    classComposition: classComposition()
+    classComposition: classComposition(),
+    // 脱敏班级学情快照(有则透传给 Python,供学情分析用真实数据;无则不带)
+    ...(classProfileSnapshot.value ? { classProfile: classProfileSnapshot.value } : {})
   }
 }
 
@@ -198,7 +265,6 @@ function backgroundText() {
   if (form.stage) parts.push(`教学学段:${form.stage}`)
   if (form.semester) parts.push(`学期:${form.semester}`)
   if (form.subject) parts.push(`教学学科:${form.subject}`)
-  parts.push(`课程安排:${form.schedule || '20分钟'}`)
   parts.push(`全部课时:${form.totalLessons || 1}课时`)
   if (form.scene) parts.push(`教学场景:${form.scene}`)
   parts.push(`班级构成:${classComposition()}`)
@@ -214,7 +280,7 @@ function basicInfoHeader() {
   if (n(form.mild)) deg.push(`轻度${form.mild}`)
   if (n(form.normal)) deg.push(`正常${form.normal}`)
   return [
-    `【课题名称】${form.title || ''}  【学科】${form.subject || ''}  【年级】${form.stage || ''}  【学期】${form.semester || ''}  【课时】${form.schedule || '20分钟'}`,
+    `【课题名称】${form.title || ''}  【学科】${form.subject || ''}  【年级】${form.stage || ''}  【学期】${form.semester || ''}  【全部课时】${form.totalLessons || 1}课时`,
     `【授课对象】障碍类型 ${form.specialEduType || ''}  程度 ${deg.join('、') || ''}  人数 ${n(form.total) || ''}`,
     `【授课教师】${auth.username || ''}`,
     ''

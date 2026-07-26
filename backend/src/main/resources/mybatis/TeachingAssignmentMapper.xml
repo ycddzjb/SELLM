@@ -33,6 +33,11 @@
         ORDER BY id DESC
     </select>
 
+    <select id="findByClass" parameterType="long" resultMap="assignmentRowMap">
+        SELECT id, teacher_user_id, class_id, subject, school_year, semester, org_id
+        FROM teaching_assignment WHERE class_id = #{classId} ORDER BY id DESC
+    </select>
+
     <delete id="deleteById" parameterType="long">
         DELETE FROM teaching_assignment WHERE id = #{id}
     </delete>
