@@ -24,15 +24,17 @@ public class ClassRosterController {
     private final ChildRepository childRepository;
     private final ClazzRepository clazzRepository;
     private final ParentProfileMapper parentProfileMapper;
+    private final ClassProfileService classProfileService;
     private final CurrentUser currentUser;
 
     public ClassRosterController(ClassStudentMapper rosterMapper, ChildRepository childRepository,
                                  ClazzRepository clazzRepository, ParentProfileMapper parentProfileMapper,
-                                 CurrentUser currentUser) {
+                                 ClassProfileService classProfileService, CurrentUser currentUser) {
         this.rosterMapper = rosterMapper;
         this.childRepository = childRepository;
         this.clazzRepository = clazzRepository;
         this.parentProfileMapper = parentProfileMapper;
+        this.classProfileService = classProfileService;
         this.currentUser = currentUser;
     }
 
@@ -68,6 +70,7 @@ public class ClassRosterController {
         requireSameOrg(me, c.getOrgId());
         if (rosterMapper.existsInClass(classId, childId, schoolYear, semester) == 0) {
             rosterMapper.insert(classId, childId, schoolYear, semester);
+            classProfileService.evictClass(classId);
         }
         return Result.ok(null);
     }
@@ -80,6 +83,7 @@ public class ClassRosterController {
         AuthPrincipal me = currentUser.require();
         requireClassManage(me, classId);
         rosterMapper.deleteOne(classId, childId, schoolYear, semester);
+        classProfileService.evictClass(classId);
         return Result.ok(null);
     }
 
@@ -96,6 +100,9 @@ public class ClassRosterController {
                 rosterMapper.insert(classId, childId, schoolYear, semester);
                 added++;
             }
+        }
+        if (added > 0) {
+            classProfileService.evictClass(classId);
         }
         return Result.ok(added);
     }

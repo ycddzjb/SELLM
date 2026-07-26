@@ -17,8 +17,8 @@
           <template #default="{ row }">
             <el-button size="small" @click="openEdit(row)">编辑</el-button>
             <el-button size="small" type="danger" @click="onDelete(row)">删除</el-button>
-            <el-button size="small" type="primary" plain @click="openRoster(row)">名册</el-button>
-            <el-button size="small" type="warning" plain @click="openAssign(row)">任课</el-button>
+            <el-button v-if="canManage" size="small" type="primary" plain @click="openRoster(row)">名册</el-button>
+            <el-button v-if="canManage" size="small" type="warning" plain @click="openAssign(row)">任课</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -105,6 +105,10 @@ import { assignmentsByClass, createAssignment, deleteAssignment } from '../api/t
 import { listChildren } from '../api/children'
 import { listUsers } from '../api/users'
 import { DISORDER_TYPES, disorderCsvToLabels } from '../api/meta'
+import { useAuthStore } from '../stores/auth'
+
+const auth = useAuthStore()
+const canManage = computed(() => auth.isManager || auth.isSuperAdmin)
 import { TEACHING_SUBJECTS, SUBJECT_BY_SPECIAL_EDU } from '../api/teachingMeta'
 
 const classes = ref([])
