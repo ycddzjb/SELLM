@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sellm.modelregistry.ModelRegistryMapper">
+
+    <resultMap id="modelMap" type="map">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="modality" property="modality"/>
+        <result column="tier" property="tier"/>
+        <result column="provider" property="provider"/>
+        <result column="base_url" property="baseUrl"/>
+        <result column="model_id" property="modelId"/>
+        <result column="api_key_ref" property="apiKeyRef"/>
+        <result column="enabled" property="enabled"/>
+        <result column="priority" property="priority"/>
+        <result column="cost_per_1k" property="costPer1k"/>
+        <result column="avg_latency_ms" property="avgLatencyMs"/>
+        <result column="capability_json" property="capabilityJson"/>
+    </resultMap>
+
+    <sql id="cols">id, name, modality, tier, provider, base_url, model_id, api_key_ref,
+        enabled, priority, cost_per_1k, avg_latency_ms, capability_json</sql>
+
+    <insert id="insert" parameterType="map" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO model_registry (name, modality, tier, provider, base_url, model_id,
+            api_key_ref, enabled, priority, cost_per_1k, avg_latency_ms, capability_json)
+        VALUES (#{name}, #{modality}, #{tier}, #{provider}, #{baseUrl}, #{modelId},
+            #{apiKeyRef}, #{enabled}, #{priority}, #{costPer1k}, #{avgLatencyMs}, #{capabilityJson})
+    </insert>
+
+    <select id="findById" parameterType="long" resultMap="modelMap">
+        SELECT <include refid="cols"/> FROM model_registry WHERE id = #{id}
+    </select>
+
+    <select id="findAll" resultMap="modelMap">
+        SELECT <include refid="cols"/> FROM model_registry ORDER BY modality, tier, priority
+    </select>
+
+    <select id="findEnabled" resultMap="modelMap">
+        SELECT <include refid="cols"/> FROM model_registry WHERE enabled = TRUE
+        ORDER BY modality, tier, priority
+    </select>
+
+    <update id="update" parameterType="map">
+        UPDATE model_registry SET name=#{name}, modality=#{modality}, tier=#{tier},
+            provider=#{provider}, base_url=#{baseUrl}, model_id=#{modelId},
+            api_key_ref=#{apiKeyRef}, enabled=#{enabled}, priority=#{priority},
+            cost_per_1k=#{costPer1k}, avg_latency_ms=#{avgLatencyMs},
+            capability_json=#{capabilityJson}, updated_at=CURRENT_TIMESTAMP
+        WHERE id=#{id}
+    </update>
+
+    <update id="updateEnabled">
+        UPDATE model_registry SET enabled=#{enabled}, updated_at=CURRENT_TIMESTAMP WHERE id=#{id}
+    </update>
+
+    <delete id="deleteById" parameterType="long">
+        DELETE FROM model_registry WHERE id = #{id}
+    </delete>
+
+</mapper>

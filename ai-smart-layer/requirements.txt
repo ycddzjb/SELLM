@@ -1,0 +1,16 @@
+fastapi==0.111.0
+uvicorn[standard]==0.30.1
+pydantic==2.7.4
+pydantic-settings==2.3.4
+langgraph==0.1.5
+langchain-core==0.2.10
+llama-index-core==0.10.50
+httpx==0.27.0
+pymilvus==2.4.4
+python-dotenv==1.0.1
+pytest==8.2.2
+pytest-asyncio==0.23.7
+aio-pika==9.4.1
+# mcp 对外能力为可选(独立 stdio 入口 python -m app.mcp.run,惰性导入)。
+# 它要求 pydantic-settings>=2.6.1 与核心栈冲突,故不入核心 requirements;
+# 需启用 MCP Server 时单独 `pip install mcp`(单独环境)。

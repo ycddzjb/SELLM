@@ -155,4 +155,40 @@ class ScaleApiTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.code").value("0"));
     }
+
+    @Test
+    void 超管创建带选表方法学字段的量表并读回() throws Exception {
+        String token = superAdmin("scale_sa8");
+        java.util.Map<String, Object> body = new java.util.HashMap<>(
+            scaleBody("meta_sa8", "元数据量表", "ADAPTIVE_BEHAVIOR", 2));
+        body.put("purpose", "FUNCTIONAL,EFFICACY");
+        body.put("ageMinMonths", 0);
+        body.put("ageMaxMonths", 72);
+        body.put("adminCost", "HIGH");
+        body.put("hasLocalNorm", true);
+        body.put("psychometricNotes", "需专业培训施测");
+        create(token, body);
+
+        mvc.perform(get("/api/scales/meta_sa8").header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.purpose").value("FUNCTIONAL,EFFICACY"))
+            .andExpect(jsonPath("$.data.ageMinMonths").value(0))
+            .andExpect(jsonPath("$.data.ageMaxMonths").value(72))
+            .andExpect(jsonPath("$.data.adminCost").value("HIGH"))
+            .andExpect(jsonPath("$.data.hasLocalNorm").value(true))
+            .andExpect(jsonPath("$.data.psychometricNotes").value("需专业培训施测"));
+    }
+
+    @Test
+    void 无效评估目的码返回400() throws Exception {
+        String token = superAdmin("scale_sa9");
+        java.util.Map<String, Object> body = new java.util.HashMap<>(
+            scaleBody("badp_sa9", "坏目的", "ASD", 1));
+        body.put("purpose", "NOPE");
+        mvc.perform(post("/api/scales")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(body)))
+            .andExpect(status().isBadRequest());
+    }
 }

@@ -29,7 +29,7 @@ public class IepController {
 
     @PostMapping
     public Result<IepResponse> generate(@RequestBody GenerateIepRequest req) {
-        return Result.ok(toResponse(appService.generate(req.getReportId())));
+        return Result.ok(toResponse(appService.generate(req.getReportId(), req.getDiagnosisId())));
     }
 
     @GetMapping("/{id}")
@@ -66,6 +66,7 @@ public class IepController {
     }
 
     private IepResponse toResponse(IepRecord r) {
-        return new IepResponse(r.getId(), r.getDraft(), r.getFinalizedContent(), r.getStatus());
+        return new IepResponse(r.getId(), r.getDraft(), r.getFinalizedContent(), r.getStatus(),
+            r.getChildId(), r.getDiagnosisId(), r.getReportId(), r.getCycleId());
     }
 }

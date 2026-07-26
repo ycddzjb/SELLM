@@ -7,7 +7,8 @@ export const DISORDER_TYPES = [
   { code: 'SENSORY_INTEGRATION', label: '感统失调' },
   { code: 'CEREBRAL_PALSY', label: '脑瘫' },
   { code: 'ADHD', label: '注意缺陷多动障碍' },
-  { code: 'HEARING_VISION', label: '听视障' }
+  { code: 'HEARING_VISION', label: '听视障' },
+  { code: 'ADAPTIVE_BEHAVIOR', label: '适应行为' }
 ]
 
 export const disorderLabel = (code) =>
@@ -15,6 +16,30 @@ export const disorderLabel = (code) =>
 
 export const disorderCsvToLabels = (csv) =>
   !csv ? '' : csv.split(',').map((c) => disorderLabel(c.trim())).join('、')
+
+// 评估目的(与后端 com.sellm.common.AssessmentPurpose 对齐):筛查→诊断→功能评估→疗效
+export const ASSESSMENT_PURPOSES = [
+  { code: 'SCREENING', label: '筛查' },
+  { code: 'DIAGNOSIS', label: '诊断' },
+  { code: 'FUNCTIONAL', label: '功能评估' },
+  { code: 'EFFICACY', label: '疗效' }
+]
+
+export const purposeLabel = (code) =>
+  (ASSESSMENT_PURPOSES.find((p) => p.code === code) || {}).label || code
+
+export const purposeCsvToLabels = (csv) =>
+  !csv ? '' : csv.split(',').map((c) => purposeLabel(c.trim())).join('、')
+
+// 施测成本(与后端 scale.admin_cost 对齐)
+export const ADMIN_COSTS = [
+  { code: 'LOW', label: '低' },
+  { code: 'MEDIUM', label: '中' },
+  { code: 'HIGH', label: '高' }
+]
+
+export const adminCostLabel = (code) =>
+  (ADMIN_COSTS.find((c) => c.code === code) || {}).label || code
 
 // 亲戚关系(与后端 com.sellm.common.Relationship 对齐)
 export const RELATIONSHIPS = [

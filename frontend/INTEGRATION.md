@@ -248,3 +248,241 @@
 阶段 E 契约全连通:可切换 AI 适配器默认 Mock(provider=mock,不外联,真实模型需显式配置 api-key 才启用,出网内容经网关脱敏);报告/IEP 仍走"AI 草稿→人工定稿"红线;定稿后可下载 PDF(未定稿 400);家长家庭 IEP 取该儿童最新定稿评估报告 + 家长目标生成,行级仅限自己孩子(无定稿报告 400、他人孩子 403)。9 条路径全部符合预期。后端进程已停,端口 8080 已释放。
 
 **至此路线图 A→B→C→D→E 全部完成。** 真实模型联调需在用户自有环境配置 SELLM_AI_PROVIDER=openai + SELLM_AI_BASE_URL + SELLM_AI_API_KEY 后验证(本期交付可切换骨架,Mock 全绿)。多模态识别为后续独立阶段。
+
+---
+
+# 真实大模型联调结果(通义千问 qwen-plus)
+
+日期:2026-06-20 · 分支:`fix/ai-http-timeout`(基于 master)
+
+通过环境变量切到真实 provider(`SELLM_AI_PROVIDER=openai` + dashscope 兼容端点 + qwen-plus),不改任何代码默认值、key 不落盘。dev 库,curl 走真实生成全链路。
+
+## 联调结果
+
+| 链路 | 实际返回 | 结论 |
+|---|---|---|
+| 评估报告生成 | HTTP 200,~22s,真实四节结构化报告(无 [AI草稿] Mock 标记) | 真实模型生效 |
+| IEP 生成(基于定稿报告) | HTTP 200,~45s,真实长短期目标+干预活动 | 真实模型生效 |
+| 家庭 IEP(家长,自己孩子,已有定稿报告) | HTTP 200,~43s,真实家庭训练计划 | 真实模型生效 |
+| 脱敏 | 出网经网关替换为 [儿童1]/[学校1] 占位符(报告草稿首次以"儿童1"呈现即证模型仅见占位符),还原后给授权用户展示真名 | 脱敏红线在真实模型上确认 |
+
+## 联调暴露并修复的缺陷
+
+1. **HTTP/2 协商卡死**:JDK HttpClient 默认 HTTP/2 与 dashscope 协商时请求 30s 超时(curl 直连 0.6s 成功)→ 强制 HTTP/1.1。
+2. **超时偏紧**:默认 30s,而真实长报告生成实测 20-45s → 默认提至 60s(`SELLM_AI_TIMEOUT` 可配),connectTimeout 与请求超时分离。
+
+## 结论
+
+阶段 E 的真实大模型接入端到端验证通过:可切换适配器在配置真实 provider 后,报告/IEP/家庭IEP 全部由通义千问真实生成,脱敏出网+还原链路正确,人工定稿+PDF 下载红线不变。修复后全量回归 205 测试全绿(默认 mock 不受影响)。
+
+> 安全提醒:联调用的 API key 已出现在协作记录中,建议轮换。生产用 SELLM_AI_* 环境变量注入,key 不入库不入代码。
+
+---
+
+# 阶段 F(多模态评估)端到端联调结果
+
+日期:2026-06-20 · 分支:`feat/multimodal-eval`
+
+后端 dev profile(multimodal=mock + 存储=noop,**默认不外联、不依赖 MinIO**)起在 `localhost:8080`。前端 `npm run build` 已通过。
+
+## curl 链路逐步实际结果
+
+| # | 步骤 | 实际返回 | 结论 |
+|---|------|----------|------|
+| 1 | 老师上传训练笔记(NOTE) | mediaId 返回 | 上传落库 |
+| 2 | analyze 识别 | 每指标 Mock 建议(q1/q2 各 2.0 + 理由) | 多模态识别闭环(默认 Mock) |
+| 3 | 采纳建议分提交正式评估 | totalScore=4,bandLabel=轻-中度 | 建议→现有计分链路打通 |
+| 4 | 他机构老师上传 | HTTP 403 | 行级权限(AccessGuard) |
+
+> 图片文件上传经 MockMvc `MockMultipartFile` 测试验证(存储 noop 往返 + analyze 出建议);curl 直传图片受 Windows Git Bash multipart 编码限制未走通,非后端问题。
+
+## 联调结论
+
+阶段 F 多模态评估最小闭环连通:素材(图片/笔记)上传 → 对象存储(默认本地 noop)→ 多模态模型(默认 Mock,不外联)出各指标评分建议 → 老师采纳填入 → 走现有评估计分。红线:默认不外联(multimodal mock + storage noop);真实 vision/MinIO 需显式配置;图像 PII 风险在配置项/.env.example 显著告知;AI 仅产建议、老师确认;行级权限贯穿。后端全量回归 225 测试全绿(默认 mock+noop)。后端进程已停,端口已释放。
+
+> 真实多模态联调需用户配 SELLM_MULTIMODAL_PROVIDER=openai + base-url + api-key(如通义 qwen-vl-plus),并确认已获监护人对儿童影像出网的知情同意。
+
+---
+
+# 阶段 G(自动匹配量表 + 图像脱敏管线)端到端联调结果
+
+日期:2026-06-20 · 分支:`feat/scalematch-imageanon`
+
+后端 dev profile(multimodal=mock + image-anon=noop,默认不外联)。前端 `npm run build` 已通过。
+
+## curl 链路逐步实际结果
+
+| # | 步骤 | 实际返回 | 结论 |
+|---|------|----------|------|
+| 1 | 老师对 ASD 儿童取 recommended-scales | 返回所有 ASD 类量表(cars + 新建) | 按障碍类型推荐正确 |
+| 2 | 无障碍类型儿童取推荐 | data=[] | 空类型空列表 |
+| 3 | 他机构老师取推荐 | HTTP 403 | 行级权限(AccessGuard) |
+
+> 图像脱敏管线由单测覆盖(ImageAnonConfigTest/HttpImageAnonymizerTest/OpenAiVisionModelTest 出网前用脱敏字节断言):默认 multimodal=mock,vision 不触发,e2e 不走真实图像出网,符合默认不外联红线。
+
+## 联调结论
+
+阶段 G 两块连通:(1) 自动匹配量表——评估按儿童障碍类型推荐适配量表(行级、空类型空列表、他机构 403、老师仍可切全部);(2) 图像脱敏管线——抽 ImageAnonymizer 接口默认 Noop(不改图),HttpImageAnonymizer 接外部 CV 打码服务(失败硬阻断),vision 出网前必经脱敏层(单测验证用脱敏后字节出网)。默认双层不外联(multimodal mock + image-anon noop)。后端全量回归 237 测试全绿。后端进程已停,端口已释放。
+
+---
+
+## 安全加固收尾(2026-06-24,全栈分层排查 P0×6 + P1×4)
+
+6 并行排查(网关/调度/业务/存储/前端/红线)后落地的修复,均带回归测试,全量 `mvn clean install` 10 模块 SUCCESS:
+
+**P0(上线硬伤/红线击穿):**
+- `b014e0f` 网关 JWT 密钥 fail-fast(空默认+≥32字节校验,dev值移 application-dev.yml)。**联调起网关须带 `-Dspring-boot.run.profiles=dev` 或注入 SELLM_JWT_SECRET**。
+- `44967ab`+`eabd6ad` 4 agent(teaching/qa/research/aids)出网脱敏纳入命名 PII 屏蔽表:请求 DTO 加 `subjectNames` 由调用方传入(agent 无 Child 表,正则抓不到中文姓名)。
+- `2e88bf3` vision 训练笔记 noteText 出网前脱敏(controller 注入 Anonymizer)。
+- `5b42635` 4 agent 内存库→独立 MySQL 库(sellm_qa/research/teaching/aids)+dev profile 留 H2 联调。
+- `7d60b17` report/iep/family-iep 长文字段 VARCHAR→TEXT(防 MySQL 截断)。
+- `ff4d22a` 定稿冻结:finalize 加 FINALIZED 校验 + SQL `AND status='DRAFT'` 乐观保护。
+
+**P1(中优先级):**
+- `105ea98` 小程序障碍枚举对齐后端 DisorderType 8 码(原自造码致 5/8 类筛选失效)。
+- `177291c` aids smart-layer 超时 30→360s(容纳真实万相/视频轮询)。
+- `53fb887` teaching 去类级 @Transactional(出网不占 DB 连接)。
+- `872e28e` 网关限流 Lua 原子化 + fail-open 收窄。
+
+**剩余 P2/P3 技术债(非阻断):** actuator 端点鉴权、utf8mb4、Nacos prefer-ip-address、schema 索引/外键、narrative 字段加密、Python 智能层鉴权、限流取 X-Forwarded-For 等。
+**生产部署前(DBA):** 建 4 agent 库+backend 库;aids 的 H2 MERGE 教具种子转 MySQL 迁移脚本。
+
+---
+
+# 阶段 H(康复 Agent:多模态诊断 + IEP 干预计划)端到端联调结果
+
+日期:2026-06-25 · 分支:`feature/special-edu-llm`
+
+后端 dev profile(H2 文件库 + 种子 admin/admin123 + 机构1 + CARS 量表 + 知识库 9 条三类语料)起在 `localhost:8080`,curl 直连验证「多模态诊断 → 结构化维度 → 定稿 → 据诊断生成 IEP」全链路。AiGateway dev 用 mock(回显 prompt,不外联);ASR/视频识别 dev 用 mock。
+
+## curl 链路逐步实际结果
+
+1. 超管登录 → 建 TEACHER(e2e_teacher) → teacher 登录 → 建 child(ASD) → **200**。
+2. `POST /api/diagnoses` {childId,scaleId:cars,structuredInput} → **200**,status=DRAFT,id 返回。
+3. `POST /api/diagnoses/{id}/media` mediaType=TEXT + noteText(multipart) → **200**(noteText 出网前脱敏,识别落 transcript)。
+4. `POST /api/diagnoses/{id}/generate` → **200**,dimensions/draft 均有内容(SCALE_SYSTEM 分类 RAG 召回 + AiGateway + 分隔符拆分成功)。
+5. `POST /api/diagnoses/{id}/finalize` → **200**,status=FINALIZED。
+6. `GET /api/diagnoses/{id}/pdf` → **200**,size≈21KB(仅 FINALIZED 可下)。
+7. `POST /api/ieps` {diagnosisId} → **200**,基于诊断结构化维度生成五领域 IEP 草案;合规 red-flag 正确触发前置「⚠️ 合规提示...检出"体罚"」(mock 回显约束词所致,逻辑正确)。
+
+## 联调结论
+
+- 多模态诊断闭环跑通(建→挂素材识别→生成结构化维度+报告→人工定稿→PDF),四模态分流(TEXT/IMAGE/VIDEO/AUDIO)就绪,ASR/视频默认 mock 不外联。
+- IEP 支持诊断/报告双链路,旧 reportId 链路回归通过;五领域结构化训练(方式/频次/步骤)+ 政策伦理分类 RAG + red-flag 合规兜底已接入。
+- 红线沿用:出网脱敏硬阻断、AI 仅产 DRAFT 人工定稿、行级 AccessGuard、端点 RBAC(诊断写限 TEACHER/MANAGER)。
+- 后端全量 285 测试 0 失败;全量 clean install 10 模块 SUCCESS;前端 build OK。
+- **本期范围**:多模态诊断 + IEP。**下期**:训练对比评估(训练结果上传、阶段评估、纵向对比、方案适配性判断、保留有效/优化低效)——需训练记录/阶段/版本表,依赖本期闭环。
+- 注:dev 从仓库根目录起后端时 H2 库落 `./data/`(非 backend/data/);schema 变更后须删该库重建,否则旧表缺 category/diagnosis_id 列报错。
+
+---
+
+# 阶段 I(康复 Agent 二期:训练对比评估)联调结果
+
+日期:2026-06-25 · 分支:`feature/special-edu-llm`
+
+依赖一期(诊断+IEP)闭环。验证「训练周期 → 多模态训练数据+指标得分 → 阶段评估(量化 delta + AI 叙述)→ 定稿 → 据适配性生成新版 IEP」全链路 + 纵向对比。后端全量 298 测试 0 失败,集成测试等价覆盖端到端契约。
+
+## 关键验证(集成测试 StageEvalApiTest / NextIepApiTest)
+
+1. 建周期 seq 自增(同一 child 第1/2个周期 seq=1/2)。
+2. 挂多模态训练数据(TEXT/IMAGE/VIDEO/AUDIO 复用 MediaRecognizer 识别),scores JSON 指标得分落库;noteText 出网前脱敏硬阻断。
+3. 阶段评估:周期1(bead=2)首期无上期 delta=null;周期2(bead=4)对比周期1 → delta=+2、reached=true(4/4≥80%)、improvedItems=1。量化部分纯 Java 计算,不依赖 AI。
+4. AI 叙述(stub):能力提升/未达标/方案适配性建议;DRAFT→定稿冻结(定稿后编辑返 400)。
+5. 纵向对比 `GET /compare?childId=`:返回各周期阶段评估(2 条),前端表格展示达标/进步项。
+6. `POST /{cycleId}/next-iep`:据阶段评估适配性建议 + 原 IEP + 诊断维度 → 新版 IEP DRAFT,关联 cycle_id 并回挂周期 iepId;未生成阶段评估时返 400。
+
+## 联调结论
+
+- 训练对比评估闭环跑通,周期串联「诊断→IEP→训练数据→阶段评估→新IEP」形成「评估-优化-再训练」循环。
+- 量化 delta(本期 vs 上期 seq-1,达标阈值 80%)+ AI 适配性叙述(保留有效/优化低效)双轨;教师未录指标得分时量化退化为空,AI 叙述仍可产(降级)。
+- 红线沿用:脱敏硬阻断、AI 仅产 DRAFT 人工定稿、行级 AccessGuard、端点 RBAC(训练写限 TEACHER/MANAGER)、多模态识别复用一期(ASR/视频默认 mock 不外联)。
+- 后端全量 298 测试 0 失败;全量 clean install 10 模块 SUCCESS;前端 build OK。
+
+---
+
+日期:2026-06-28 · 分支:`feature/special-edu-llm`
+
+评估单体作为五大 Agent 平台「智能评估 Agent」并入的三条接缝运行时联调。最小栈:Python smart-layer(8090,mock)+ 评估服务(8080,dev + `SELLM_AI_GATEWAY_MODE=smartlayer` + `SELLM_NACOS_ENABLED=false`),不起 Nacos/网关即可验 B/C。
+
+## 关键验证(真实 curl 端到端)
+
+1. **smart-layer 评估端点直验**:`POST /v1/agents/assessment/invoke` body `{task:report, prompt:含[儿童1][学校1]占位}` → 200 `{content:"[MOCK LLM] received prompt of 72 chars", task:report, mock:true}`。Python 只见占位符。
+2. **接缝C PII 跨服务**:`GET /api/children/1/profile-anon`(admin)→ `{subjectRef:"[儿童1]", disorderType:"ASD", ...4 脱敏概要}`,**无 name/guardianUserId/orgId**;对比普通 `GET /api/children/1` 含 `"name":"小明"`、`"guardianUserId":2`。明文不出 assessment。
+3. **接缝B AI 收口端到端**:MANAGER 提交评估(child=1,cars,q1/q2=3 → 总分6 轻-中度,assessmentId=1)→ `POST /api/reports {assessmentId:1}` → DRAFT `draft:"[MOCK LLM] received prompt of 176 chars"`(即 smart-layer mock LLM 回显)。smart-layer 日志 `POST /v1/agents/assessment/invoke 200 OK` 确认评估服务真调到 Python 层。报告 draft 还原后无明文姓名(prompt 出网为脱敏文本)。
+
+## 联调结论
+
+- 三接缝运行时跑通:A(鉴权,gateway 模式需网关栈,本轮以 jwt 直跑验业务)、**B(报告生成经 SmartLayerAiGateway→Python /v1/agents/assessment/invoke→还原,链路坐实)**、**C(profile-anon 出参无 PII,红线生效)**。
+- 默认 inproc 模式行为不变;切 `SELLM_AI_GATEWAY_MODE=smartlayer` 后报告/IEP 的 AI 出网统一经 Python 层,与 qa/teaching/research/aids 一致。
+- 红线沿用并扩展:出网脱敏(Java 侧)+ Python 不还原不落库 + 跨服务只传脱敏画像(profile-anon)。
+- 验证基线:全 reactor clean install 10 模块 SUCCESS;backend 318 测试 0 失败;Python pytest 5 passed;前端 build OK。
+- 待办:接缝A 经真实网关(起 gateway+Nacos)验 X-User-* header 链路;teaching/aids 实际消费 profile-anon(属新增产品能力)。
+
+---
+
+日期:2026-06-28(补) · 分支:`feature/special-edu-llm`
+
+接缝A 经**真实网关**鉴权链路联调。栈:Nacos(docker 8848)+ smart-layer(docker 8090)+ 评估服务(8080,dev + `SELLM_NACOS_ENABLED=true` + `SELLM_AUTH_SOURCE=gateway`,注册 Nacos,filter chain 确认为 GatewayHeaderAuthFilter)+ 网关(8888,dev,Nacos 发现)。
+
+## 验证矩阵(curl,gateway 信任 header 模式)
+
+| 用例 | 结果 | 含义 |
+|---|---|---|
+| 经网关 8888 + 合法 token GET /api/children | 200 | 网关验签→注入 X-User-*→评估服务读 header→RBAC/AccessGuard 放行 |
+| 经网关无 token | 401 | 网关验签拦截 |
+| 经网关伪造 X-User-*(无 token) | 401 | 网关先剥离外来 X-User-* 再按 claims 注入,防伪造生效 |
+| 直连 8080 + 合法 token(无 header) | 401 | gateway 模式评估服务不再自验 JWT,只信网关注入 header |
+| 直连 8080 + 伪造 X-User-* header | 200 | **印证"评估服务 8080 须只对网关开放"红线的必要性** |
+
+经网关登录取 token、`GET /api/children/1/profile-anon`(A+C 综合)均 200 正常。
+
+## 联调结论
+
+- 接缝A 完整成立:网关 JwtAuthGatewayFilter 验签+剥离伪造 header+注入可信身份,评估服务 GatewayHeaderAuthFilter 信任 header 构造 AuthPrincipal,下游 RBAC/AccessGuard 无感知。四级角色与行级权限保留。
+- **真实网关联调暴露并修复配置缺陷**:`application-dev.yml` 原把 `sellm.security.auth-source` 硬写为 `jwt`(字面值),dev profile 覆盖致 `SELLM_AUTH_SOURCE` env 失效、无法切 gateway 模式;改为 `${SELLM_AUTH_SOURCE:jwt}`(默认 jwt 保直跑,env 可切)。单测/直跑无法暴露此问题。
+- 安全红线固化:信任 header 模式下绕过网关直连即可伪造身份(用例5),故评估服务端口生产必须只对网关开放(内网/安全组)——A3 部署约束为强制项。
+- backend 全量 318 测试 0 失败(dev profile 改动无回归)。
+
+---
+
+日期:2026-06-28(LLM网关) · 分支:`feature/special-edu-llm`
+
+teaching/aids/qa 接入 ModelRouter + 模型注册表路由链路真实联调。栈:本地 smart-layer(8090,含 routing 新模块,mock)+ 评估服务(8080 dev,禁 Nacos,含 model_registry)。
+
+## 路由接入(全 5 Agent)
+
+assessment/research 阶段二已接;本轮补 teaching(TEXT/STANDARD,一次路由 3 task 分支共用)、aids(文本描述 TEXT/STANDARD,媒体生成另走 MediaGenerator)、qa(pipeline 内 TEXT/FAST)。Python 全量 45 passed(既存无关失败2:test_health teaching invoke 预期过时、test_qa MockRetriever 签名)。
+
+## 路由链路 curl 验证
+
+1. 超管 `POST /api/admin/models`(provider=mock-test,TEXT/POWERFUL,enabled) → id=4。
+2. `GET /internal/models` 返回该模型。
+3. `POST /v1/agents/assessment/invoke {task:report}` → 响应 `"model":"路由测试-mock"` —— **证明 ModelRouter 从 Java 注册表拉取、按模态+档位命中、选中注册表模型**;content 仍 mock(provider 非 openai-compatible → get_llm_for 安全回退 mock,不外联)。
+4. `PUT /api/admin/models/4/enabled?value=false` → `GET /internal/models` 返空 → 路由回退 mock(TTL60s 收敛)。
+
+## 联调结论
+
+- 「注册表 → /internal/models 拉取 → ModelRouter 按模态+档位选 → Agent 标注 model」整条链路真实生效。
+- 启停即时反映到 /internal/models(enabled 过滤);smart-layer 经 TTL 收敛(RabbitMQ 热更即时刷,本轮无 broker 走 TTL)。
+- 默认/空表/全 disabled → 路由回退 mock,五红线不破,不外联。
+- 待办:真实模型出网验证需配 SELLM_MODELKEY_* + provider=openai-compatible + 外联授权(本轮未做,守"不擅自外联/不碰密钥"红线)。
+
+---
+
+日期:2026-06-28(真实模型出网) · 分支:`feature/special-edu-llm`
+
+经用户授权,用真实通义 key 验证 RegistryLLM 真出网(qwen3-vl-flash, dashscope compatible-mode)。栈:本地 smart-layer(8090)+评估服务(8080 dev,禁Nacos),均经 env 注入 SELLM_MODELKEY_QWEN(key 不入库/不入文档/用完即删)。
+
+## 验证(curl,真实出网)
+
+1. 超管建模型:provider=openai-compatible, base_url=dashscope compatible-mode, model_id=qwen3-vl-flash, apiKeyRef=QWEN, enabled, priority=1 → id=5。
+2. /internal/models 只见 apiKeyRef:"QWEN" 别名,**无 sk- 明文**(密钥红线)。
+3. 等 TTL(≤60s)缓存刷新 → POST /v1/agents/assessment/invoke {task:report} → 返回 **真实 qwen3-vl-flash 生成的中文评估报告草案**(非 mock 字符回显),"model":"通义qwen3-vl-flash"。
+4. 热更:禁用 id=5 → 等 TTL → 再调 → "model":"mock" + MOCK LLM(回退,停止出网)。
+
+## 联调结论
+
+- **完整闭环坐实**:后台建模型(零代码)→ smart-layer 拉 /internal/models → ModelRouter 按 TEXT/POWERFUL+priority 命中 → RegistryLLM 用 base_url+model_id+别名 QWEN(env 取真实 key)→ 真实 HTTP 出网通义 → 返回真实生成。
+- **不写死/热更生效**:新模型上线、一键禁用回退,均无需改代码/重启。
+- **密钥红线守住**:真实 key 仅活在进程 env,注册表/内网端点/响应/文档全程无明文,验证后即删临时 key 文件。
+- 出网为已脱敏 prompt(本例无 PII);脱敏→还原仍在 Java 评估服务侧(SmartLayerAiGateway),Python 只见占位符。

@@ -29,6 +29,10 @@ http.interceptors.response.use(
   },
   (error) => {
     const status = error.response?.status
+    // 请求配置带 silent 时,跳过全局错误提示,由调用方自行处理(如友好的引导文案)
+    if (error.config && error.config.silent) {
+      return Promise.reject(error)
+    }
     if (status === 401) {
       const auth = useAuthStore()
       auth.logout()

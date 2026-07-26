@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.sellm.modelregistry.ModelUsageMapper">
+
+    <resultMap id="usageMap" type="map">
+        <id column="model_id" property="modelId"/>
+        <result column="calls" property="calls"/>
+        <result column="successes" property="successes"/>
+        <result column="total_latency_ms" property="totalLatencyMs"/>
+        <result column="last_used_at" property="lastUsedAt"/>
+    </resultMap>
+
+    <!-- 幂等建行:已存在则不改(ON DUPLICATE 无操作),H2(MySQL模式)与 MySQL 8 均支持 -->
+    <insert id="ensureRow">
+        INSERT INTO model_usage (model_id, calls, successes, total_latency_ms)
+        VALUES (#{modelId}, 0, 0, 0)
+        ON DUPLICATE KEY UPDATE model_id = model_id
+    </insert>
+
+    <update id="accumulate">
+        UPDATE model_usage
+        SET calls = calls + 1,
+            successes = successes + <choose><when test="success">1</when><otherwise>0</otherwise></choose>,
+            total_latency_ms = total_latency_ms + #{latencyMs},
+            last_used_at = CURRENT_TIMESTAMP
+        WHERE model_id = #{modelId}
+    </update>
+
+    <select id="findById" parameterType="long" resultMap="usageMap">
+        SELECT model_id, calls, successes, total_latency_ms, last_used_at
+        FROM model_usage WHERE model_id = #{modelId}
+    </select>
+
+</mapper>

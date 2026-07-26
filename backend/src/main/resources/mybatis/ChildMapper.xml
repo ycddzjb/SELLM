@@ -15,21 +15,27 @@
         <result column="reassess_date" property="reassessDate"/>
         <result column="iep_due_date" property="iepDueDate"/>
         <result column="intervention_progress" property="interventionProgress"/>
+        <result column="disorder_level" property="disorderLevel"/>
+        <result column="last_assessment_baseline" property="lastAssessmentBaseline"/>
+        <result column="quarterly_goal" property="quarterlyGoal"/>
     </resultMap>
 
     <sql id="allColumns">
         id, name_enc, disorder_type, org_id, guardian_user_id,
         baseline_summary, annual_iep_summary, monthly_goal,
-        reassess_date, iep_due_date, intervention_progress
+        reassess_date, iep_due_date, intervention_progress,
+        disorder_level, last_assessment_baseline, quarterly_goal
     </sql>
 
     <insert id="insert" parameterType="map" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO child (name_enc, disorder_type, org_id, guardian_user_id,
             baseline_summary, annual_iep_summary, monthly_goal,
-            reassess_date, iep_due_date, intervention_progress)
+            reassess_date, iep_due_date, intervention_progress,
+            disorder_level, last_assessment_baseline, quarterly_goal)
         VALUES (#{nameEnc}, #{disorderType}, #{orgId}, #{guardianUserId},
             #{baselineSummary}, #{annualIepSummary}, #{monthlyGoal},
-            #{reassessDate}, #{iepDueDate}, #{interventionProgress})
+            #{reassessDate}, #{iepDueDate}, #{interventionProgress},
+            #{disorderLevel}, #{lastAssessmentBaseline}, #{quarterlyGoal})
     </insert>
 
     <select id="findById" parameterType="long" resultMap="childRowMap">
@@ -45,12 +51,18 @@
             org_id = #{orgId}, guardian_user_id = #{guardianUserId},
             baseline_summary = #{baselineSummary}, annual_iep_summary = #{annualIepSummary},
             monthly_goal = #{monthlyGoal}, reassess_date = #{reassessDate},
-            iep_due_date = #{iepDueDate}, intervention_progress = #{interventionProgress}
+            iep_due_date = #{iepDueDate}, intervention_progress = #{interventionProgress},
+            disorder_level = #{disorderLevel}, last_assessment_baseline = #{lastAssessmentBaseline},
+            quarterly_goal = #{quarterlyGoal}
         WHERE id = #{id}
     </update>
 
     <delete id="deleteById" parameterType="long">
         DELETE FROM child WHERE id = #{id}
     </delete>
+
+    <select id="countByOrg" resultType="long">
+        SELECT COUNT(*) FROM child WHERE org_id = #{orgId}
+    </select>
 
 </mapper>

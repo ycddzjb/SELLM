@@ -14,6 +14,12 @@ public class ScaleResponse {
     private String version;
     private String disorderType;
     private String description;
+    private String purpose;
+    private Integer ageMinMonths;
+    private Integer ageMaxMonths;
+    private String adminCost;
+    private Boolean hasLocalNorm;
+    private String psychometricNotes;
     private List<ScaleItemDto> items;
     private List<ScoreBandDto> bands;
 
@@ -24,6 +30,12 @@ public class ScaleResponse {
         r.version = scale.getVersion();
         r.disorderType = scale.getDisorderType();
         r.description = scale.getDescription();
+        r.purpose = scale.getPurpose();
+        r.ageMinMonths = scale.getAgeMinMonths();
+        r.ageMaxMonths = scale.getAgeMaxMonths();
+        r.adminCost = scale.getAdminCost();
+        r.hasLocalNorm = scale.getHasLocalNorm();
+        r.psychometricNotes = scale.getPsychometricNotes();
         r.items = new ArrayList<>();
         r.bands = new ArrayList<>();
         if (withDetail) {
@@ -45,6 +57,12 @@ public class ScaleResponse {
     public String getVersion() { return version; }
     public String getDisorderType() { return disorderType; }
     public String getDescription() { return description; }
+    public String getPurpose() { return purpose; }
+    public Integer getAgeMinMonths() { return ageMinMonths; }
+    public Integer getAgeMaxMonths() { return ageMaxMonths; }
+    public String getAdminCost() { return adminCost; }
+    public Boolean getHasLocalNorm() { return hasLocalNorm; }
+    public String getPsychometricNotes() { return psychometricNotes; }
     public List<ScaleItemDto> getItems() { return items; }
     public List<ScoreBandDto> getBands() { return bands; }
 }

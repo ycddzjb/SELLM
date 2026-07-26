@@ -27,7 +27,10 @@
     <el-table :data="rows" v-loading="loading" border>
       <el-table-column prop="id" label="ID" width="80" />
       <el-table-column prop="name" label="姓名" />
-      <el-table-column prop="disorderType" label="障碍类型" />
+      <el-table-column label="障碍类型">
+        <template #default="{ row }">{{ disorderTypesLabel(row.disorderType) }}</template>
+      </el-table-column>
+      <el-table-column prop="disorderLevel" label="残障等级" />
       <el-table-column prop="guardianUserId" label="监护人(家长ID)" />
       <el-table-column label="操作" width="340">
         <template #default="{ row }">
@@ -44,8 +47,16 @@
         <el-form-item label="姓名">
           <el-input v-model="form.name" />
         </el-form-item>
-        <el-form-item label="障碍类型">
-          <el-input v-model="form.disorderType" placeholder="如 ASD" />
+        <el-form-item label="残障类型">
+          <el-select v-model="form.disorderTypes" multiple filterable clearable placeholder="可多选残障类型" style="width:100%" @change="onTypeChange">
+            <el-option v-for="d in DISORDER_TYPES" :key="d.code" :label="d.label" :value="d.code" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="残障等级">
+          <el-select v-model="form.disorderLevel" filterable allow-create default-first-option clearable
+            placeholder="按所选残障类型自动适配,可手写" style="width:100%">
+            <el-option v-for="lv in levelOptions" :key="lv" :label="lv" :value="lv" />
+          </el-select>
         </el-form-item>
         <el-form-item v-if="!editing" label="家长账号ID">
           <el-input v-model="form.guardianUserId" placeholder="可空;家长用户的 id" />
@@ -60,10 +71,12 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listChildren, createChild, updateChild, deleteChild, listReminders } from '../api/children'
+import { DISORDER_TYPES, disorderLabel } from '../api/meta'
+import { DISORDER_LEVELS } from '../api/teachingMeta'
 
 const rows = ref([])
 const reminders = ref([])
@@ -71,8 +84,27 @@ const loading = ref(false)
 const dialogVisible = ref(false)
 const editing = ref(false)
 const editId = ref(null)
-const form = reactive({ name: '', disorderType: '', guardianUserId: '' })
+const form = reactive({ name: '', disorderTypes: [], disorderLevel: '', guardianUserId: '' })
 const router = useRouter()
+
+// 残障类型(可多选,逗号拼接)→ 中文标签串
+const disorderTypesLabel = (s) => (s || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean).map(disorderLabel).join('、') || '—'
+
+// 残障等级候选:按所选残障类型(可多选)合并去重
+const levelOptions = computed(() => {
+  const set = []
+  for (const code of form.disorderTypes) {
+    for (const lv of (DISORDER_LEVELS[code] || [])) if (!set.includes(lv)) set.push(lv)
+  }
+  return set
+})
+// 切换类型时:清掉不适配的已选等级(手写值保留)
+function onTypeChange() {
+  const valid = levelOptions.value
+  if (form.disorderLevel && valid.length && !valid.includes(form.disorderLevel)) {
+    form.disorderLevel = ''
+  }
+}
 
 const REMINDER_TYPE_LABELS = { REASSESS: '复评提醒', IEP_DUE: 'IEP到期' }
 const reminderTypeLabel = (t) => REMINDER_TYPE_LABELS[t] || t
@@ -96,7 +128,8 @@ function openCreate() {
   editing.value = false
   editId.value = null
   form.name = ''
-  form.disorderType = ''
+  form.disorderTypes = []
+  form.disorderLevel = ''
   form.guardianUserId = ''
   dialogVisible.value = true
 }
@@ -104,19 +137,22 @@ function openEdit(row) {
   editing.value = true
   editId.value = row.id
   form.name = row.name
-  form.disorderType = row.disorderType
+  // disorderType 存逗号拼接串,拆成数组回填多选
+  form.disorderTypes = (row.disorderType || '').split(/[,，、]/).map(s => s.trim()).filter(Boolean)
+  form.disorderLevel = row.disorderLevel || ''
   dialogVisible.value = true
 }
 async function onSubmit() {
-  if (!form.name || !form.disorderType) {
-    ElMessage.warning('请填写姓名和障碍类型')
+  if (!form.name || !form.disorderTypes.length) {
+    ElMessage.warning('请填写姓名和残障类型')
     return
   }
+  const disorderType = form.disorderTypes.join(',')   // 多选以逗号拼接存单字段
   try {
     if (editing.value) {
-      await updateChild(editId.value, { name: form.name, disorderType: form.disorderType })
+      await updateChild(editId.value, { name: form.name, disorderType, disorderLevel: form.disorderLevel })
     } else {
-      const payload = { name: form.name, disorderType: form.disorderType }
+      const payload = { name: form.name, disorderType, disorderLevel: form.disorderLevel }
       if (form.guardianUserId) payload.guardianUserId = Number(form.guardianUserId)
       await createChild(payload)
     }
@@ -136,7 +172,7 @@ async function onDelete(row) {
   } catch (e) { /* 拦截器已提示 */ }
 }
 function goAssessment(row) {
-  router.push({ path: '/assessment', query: { childId: row.id, childName: row.name } })
+  router.push({ path: '/diagnosis', query: { childId: row.id, childName: row.name } })
 }
 function goDetail(row) {
   router.push(`/children/${row.id}`)

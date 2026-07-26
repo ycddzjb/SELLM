@@ -1,4 +1,8 @@
 spring:
+  autoconfigure:
+    # 测试不连 RabbitMQ:无 RabbitTemplate bean → ChangePublisher 静默跳过(退化 TTL)
+    exclude:
+      - org.springframework.boot.autoconfigure.amqp.RabbitAutoConfiguration
   datasource:
     url: jdbc:h2:mem:asd_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
     username: sa
@@ -8,9 +12,18 @@ spring:
     init:
       mode: always
       schema-locations: classpath:schema.sql
+  cloud:
+    nacos:
+      discovery:
+        enabled: false
+    discovery:
+      enabled: false
+    service-registry:
+      auto-registration:
+        enabled: false
 
 mybatis:
-  mapper-locations: classpath:mybatis/*.xml
+  mapper-locations: classpath*:mybatis/*.xml
   configuration:
     map-underscore-to-camel-case: true
 
@@ -20,3 +33,7 @@ sellm:
   jwt:
     secret: "test-jwt-secret-key-at-least-32-bytes-long-0123456789"
     expiration-minutes: 120
+  security:
+    # 测试沿用 JWT 自验(AuthTestSupport.registerAndLogin 取 token),不模拟网关 header;
+    # 平台 gateway 模式由 GatewayHeaderAuthFilterTest 单测覆盖。
+    auth-source: jwt

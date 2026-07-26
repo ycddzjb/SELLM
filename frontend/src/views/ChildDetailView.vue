@@ -5,12 +5,15 @@
     <el-descriptions v-if="child" :column="3" border style="margin:16px 0">
       <el-descriptions-item label="ID">{{ child.id }}</el-descriptions-item>
       <el-descriptions-item label="姓名">{{ child.name }}</el-descriptions-item>
-      <el-descriptions-item label="障碍类型">{{ child.disorderType }}</el-descriptions-item>
+      <el-descriptions-item label="障碍类型">{{ disorderTypesLabel(child.disorderType) }}</el-descriptions-item>
+      <el-descriptions-item label="残障等级">{{ child.disorderLevel || '—' }}</el-descriptions-item>
       <el-descriptions-item label="复评时间">{{ child.reassessDate || '—' }}</el-descriptions-item>
       <el-descriptions-item label="IEP到期">{{ child.iepDueDate || '—' }}</el-descriptions-item>
       <el-descriptions-item label="干预进度">{{ child.interventionProgress || '—' }}</el-descriptions-item>
-      <el-descriptions-item label="基线评估" :span="3">{{ child.baselineSummary || '—' }}</el-descriptions-item>
-      <el-descriptions-item label="年度IEP方案" :span="3">{{ child.annualIepSummary || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="基线数据(初始)" :span="3">{{ child.baselineSummary || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="当前基线数据(每周期评估后更新)" :span="3">{{ child.lastAssessmentBaseline || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="年度IEP目标" :span="3">{{ child.annualIepSummary || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="季度干预目标" :span="3">{{ child.quarterlyGoal || '—' }}</el-descriptions-item>
       <el-descriptions-item label="月度干预目标" :span="3">{{ child.monthlyGoal || '—' }}</el-descriptions-item>
     </el-descriptions>
 
@@ -83,11 +86,25 @@
     <!-- 编辑档案字段 dialog -->
     <el-dialog v-model="editVisible" title="编辑档案字段" width="560px">
       <el-form label-width="100px">
-        <el-form-item label="基线评估">
+        <el-form-item label="残障类型">
+          <el-select v-model="editForm.disorderTypes" multiple filterable clearable placeholder="可多选残障类型" style="width:100%" @change="onTypeChange">
+            <el-option v-for="d in DISORDER_TYPES" :key="d.code" :label="d.label" :value="d.code" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="残障等级">
+          <el-select v-model="editForm.disorderLevel" filterable allow-create default-first-option clearable
+            placeholder="按所选残障类型自动适配,可手写" style="width:100%">
+            <el-option v-for="lv in levelOptions" :key="lv" :label="lv" :value="lv" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="基线数据(初始)">
           <el-input v-model="editForm.baselineSummary" type="textarea" :rows="2" />
         </el-form-item>
-        <el-form-item label="年度IEP方案">
+        <el-form-item label="年度IEP目标">
           <el-input v-model="editForm.annualIepSummary" type="textarea" :rows="2" />
+        </el-form-item>
+        <el-form-item label="季度干预目标">
+          <el-input v-model="editForm.quarterlyGoal" type="textarea" :rows="2" />
         </el-form-item>
         <el-form-item label="月度干预目标">
           <el-input v-model="editForm.monthlyGoal" type="textarea" :rows="2" />
@@ -118,7 +135,8 @@ import { getChild, updateChild, listChildLogs, createChildLog, deleteChildLog } 
 import { listAssessmentsByChild } from '../api/assessments'
 import { listReportsByChild } from '../api/reports'
 import { listIepsByChild } from '../api/ieps'
-import { LOG_TYPES } from '../api/meta'
+import { LOG_TYPES, DISORDER_TYPES, disorderLabel } from '../api/meta'
+import { DISORDER_LEVELS } from '../api/teachingMeta'
 import { useAuthStore } from '../stores/auth'
 
 const route = useRoute()
@@ -140,9 +158,26 @@ const canEdit = computed(() => auth.isTeacher || auth.isManager || auth.isParent
 const editVisible = ref(false)
 const saving = ref(false)
 const editForm = reactive({
-  baselineSummary: '', annualIepSummary: '', monthlyGoal: '',
+  disorderTypes: [],
+  disorderLevel: '',
+  baselineSummary: '', annualIepSummary: '', quarterlyGoal: '', monthlyGoal: '',
   reassessDate: '', iepDueDate: '', interventionProgress: ''
 })
+const levelOptions = computed(() => {
+  const set = []
+  for (const code of editForm.disorderTypes) {
+    for (const lv of (DISORDER_LEVELS[code] || [])) if (!set.includes(lv)) set.push(lv)
+  }
+  return set
+})
+function onTypeChange() {
+  const valid = levelOptions.value
+  if (editForm.disorderLevel && valid.length && !valid.includes(editForm.disorderLevel)) {
+    editForm.disorderLevel = ''
+  }
+}
+// 残障类型(可多选,逗号拼接)→ 中文标签串
+const disorderTypesLabel = (s) => (s || '').split(/[,，、]/).map(x => x.trim()).filter(Boolean).map(disorderLabel).join('、') || '—'
 
 function logsByType(type) {
   return logs.value.filter((l) => l.logType === type)
@@ -161,8 +196,11 @@ async function load() {
 onMounted(load)
 
 function openEditFields() {
+  editForm.disorderTypes = (child.value.disorderType || '').split(/[,，、]/).map(s => s.trim()).filter(Boolean)
+  editForm.disorderLevel = child.value.disorderLevel || ''
   editForm.baselineSummary = child.value.baselineSummary || ''
   editForm.annualIepSummary = child.value.annualIepSummary || ''
+  editForm.quarterlyGoal = child.value.quarterlyGoal || ''
   editForm.monthlyGoal = child.value.monthlyGoal || ''
   editForm.reassessDate = child.value.reassessDate || ''
   editForm.iepDueDate = child.value.iepDueDate || ''
@@ -176,9 +214,11 @@ async function onSaveFields() {
     // 带上姓名/障碍类型(后端 update 以请求为准),其余归属字段后端保留
     await updateChild(childId, {
       name: child.value.name,
-      disorderType: child.value.disorderType,
+      disorderType: editForm.disorderTypes.length ? editForm.disorderTypes.join(',') : child.value.disorderType,
+      disorderLevel: editForm.disorderLevel,
       baselineSummary: editForm.baselineSummary,
       annualIepSummary: editForm.annualIepSummary,
+      quarterlyGoal: editForm.quarterlyGoal,
       monthlyGoal: editForm.monthlyGoal,
       reassessDate: editForm.reassessDate || null,
       iepDueDate: editForm.iepDueDate || null,
@@ -213,7 +253,7 @@ async function onDeleteLog(row) {
 }
 
 function goAssessment() {
-  router.push({ path: '/assessment', query: { childId } })
+  router.push({ path: '/diagnosis', query: { childId } })
 }
 function goReportFrom(a) {
   router.push({ path: '/report', query: { assessmentId: a.id } })

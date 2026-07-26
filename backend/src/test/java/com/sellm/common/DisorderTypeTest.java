@@ -6,10 +6,11 @@ import static org.assertj.core.api.Assertions.*;
 class DisorderTypeTest {
 
     @Test
-    void 八个品类齐全且有中文标签() {
-        assertThat(DisorderType.values()).hasSize(8);
+    void 九个品类齐全且有中文标签() {
+        assertThat(DisorderType.values()).hasSize(9);
         assertThat(DisorderType.ASD.getLabel()).isEqualTo("孤独症");
         assertThat(DisorderType.ADHD.getLabel()).isEqualTo("注意缺陷多动障碍");
+        assertThat(DisorderType.ADAPTIVE_BEHAVIOR.getLabel()).isEqualTo("适应行为");
     }
 
     @Test

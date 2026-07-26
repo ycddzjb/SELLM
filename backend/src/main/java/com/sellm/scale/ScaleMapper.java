@@ -14,6 +14,19 @@ public interface ScaleMapper {
 
     List<Map<String, Object>> findBands(@Param("scaleId") String scaleId);
 
+    // ---- 批次化 ----
+    List<Map<String, Object>> findItemsByBatch(@Param("scaleId") String scaleId, @Param("batch") int batch);
+
+    List<Map<String, Object>> findBandsByBatch(@Param("scaleId") String scaleId, @Param("batch") int batch);
+
+    int findMaxItemBatch(@Param("scaleId") String scaleId);
+
+    List<Integer> findDistinctBatches(@Param("scaleId") String scaleId);
+
+    void deleteItemsByScaleAndBatch(@Param("scaleId") String scaleId, @Param("batch") int batch);
+
+    void deleteBandsByScaleAndBatch(@Param("scaleId") String scaleId, @Param("batch") int batch);
+
     // ---- 写路径(阶段 B 量表库 CRUD)----
     List<Map<String, Object>> findAllScales();
 
